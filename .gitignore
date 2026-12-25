@@ -40,3 +40,4 @@ __pycache__/
 # Build inputs and output (a symlink to a scratch disk, or a directory in CI)
 work
 work/
+grades/
