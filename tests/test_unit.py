@@ -93,6 +93,31 @@ try:
 except C.NotCopc:
     check(False, "a prefix that ends before the points asks for more bytes")
 
+# read_header: VLRs past the first read, and a WKT that lives in an EVLR.
+big = synthetic(wkt=b"X" * 5000)  # the WKT VLR ends past FIRST_READ
+calls = []
+
+
+def ranged(data):
+    def get(a, b):
+        calls.append((a, b))
+        return data[a:b + 1]
+    return get
+
+
+h3 = C.read_header(ranged(big), len(big))
+check(h3.wkt == "X" * 5000 and len(calls) == 2, "VLRs past the first read take one more range request")
+evlr_file = bytearray(synthetic(wkt=b""))
+evlr_at = len(evlr_file) + 100
+evlr = bytearray(60)
+evlr[2:2 + 15] = b"LASF_Projection"
+wkt_body = b'PROJCS["evlr"]\0'
+struct.pack_into("<HQ", evlr, 18, 2112, len(wkt_body))
+evlr_file += bytes(100) + bytes(evlr) + wkt_body
+struct.pack_into("<QI", evlr_file, 235, evlr_at, 1)
+h4 = C.read_header(ranged(bytes(evlr_file)), len(evlr_file))
+check(h4.wkt == 'PROJCS["evlr"]', "a WKT in an EVLR is read from the end of the file")
+
 # --- tiles helpers -------------------------------------------------------
 
 import tiles as T  # noqa: E402
@@ -102,6 +127,14 @@ import tiles as T  # noqa: E402
 utc = T.gps_to_utc(0.0)
 check(abs((utc - datetime(2011, 9, 14, 1, 46, 25, tzinfo=timezone.utc)).total_seconds()) < 1,
       f"adjusted GPS time 0 is 2011-09-14T01:46:25Z (got {utc.isoformat()})")
+# Either side of the leap second at the end of 2016 (offset 17, then 18).
+gps_epoch = datetime(1980, 1, 6, tzinfo=timezone.utc)
+before = (datetime(2017, 1, 1, 0, 0, 16, tzinfo=timezone.utc) - gps_epoch).total_seconds() - 1e9
+after = (datetime(2017, 1, 1, 0, 0, 18, tzinfo=timezone.utc) - gps_epoch).total_seconds() - 1e9
+check(T.gps_to_utc(before) == datetime(2016, 12, 31, 23, 59, 59, tzinfo=timezone.utc),
+      f"one second before the 2017 leap second (got {T.gps_to_utc(before)})")
+check(T.gps_to_utc(after) == datetime(2017, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+      f"the 2017 leap second (got {T.gps_to_utc(after)})")
 check(T.md5_multihash("0123456789abcdef0123456789abcdef") == "d50110" + "0123456789abcdef0123456789abcdef",
       "a single-part ETag becomes an MD5 multihash")
 check(T.md5_multihash("f85889cee99953f330e9895ddcc9c1c1-4") is None, "a multipart ETag gives no checksum")
@@ -109,6 +142,21 @@ names = [d["name"] for d in T.pc_schemas(6)]
 check("X" in names and "GpsTime" in names and "Red" not in names, "PDRF 6 has no colour")
 check("Red" in [d["name"] for d in T.pc_schemas(7)], "PDRF 7 adds RGB")
 check("Infrared" in [d["name"] for d in T.pc_schemas(8)], "PDRF 8 adds near-infrared")
+
+# --- dataset periods -----------------------------------------------------
+
+import build_catalog as B  # noqa: E402
+
+full = {"start": "2021-02-07T21:54:59+00:00", "end": "2021-03-01T00:00:00+00:00", "tiles_with_gps_time": 3, "tiles": 3}
+part = dict(full, tiles_with_gps_time=2)
+none = dict(full, start=None, end=None, tiles_with_gps_time=0)
+iso_rec = {"iso": {"time_begin": "2021-01-01", "time_end": "2021-02-28"}, "year_label": "2021"}
+check(B.dataset_interval({}, full)[2] == "gps", "every tile timed: the period is the tile times")
+s_, e_, k_ = B.dataset_interval(iso_rec, part)
+check(k_ == "iso" and s_ == "2021-01-01T00:00:00Z" and e_ == "2021-03-01T00:00:00Z",
+      f"some tiles timed: the ISO period, widened to the tile times ({s_}, {e_})")
+check(B.dataset_interval({"year_label": "2016 - 2017"}, none)
+      == ("2016-01-01T00:00:00Z", "2017-12-31T23:59:59Z", "year"), "no times, no ISO: the table's years")
 
 # --- Hilbert order -------------------------------------------------------
 

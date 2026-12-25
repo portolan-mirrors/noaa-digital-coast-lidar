@@ -44,7 +44,7 @@ import geoparquet
 import metadata
 import site_config as cfg
 import tiles as T
-from build_tiles import _root_files
+from build_tiles import _root_files, copc_folders
 from common import HTTPS, REPO, WORK
 
 OUT = WORK / "build" / "catalog"
@@ -140,10 +140,16 @@ def area_m2(geom) -> float:
     return shapely.area(geom) * (111_320.0 ** 2) * np.cos(np.radians(lat))
 
 
-def load_datasets(listing: str):
+def load_datasets(listing: str, allow_partial: bool = False):
     con = duckdb.connect()
     root_files, stac_cols = _root_files(con, listing)
+    listed = copc_folders(con, listing)
     keys = [tuple(p.stem.split("__")) for p in sorted(SUMMARY.glob("*__*.json"))]
+    keys = [k for k in keys if k in listed]
+    missing = listed - set(keys)
+    if missing and not allow_partial:
+        raise SystemExit(f"{len(missing)} listed COPC folders have no summary (e.g. {sorted(missing)[:3]}); "
+                         "run tools/read_headers.py and tools/build_tiles.py")
     recs = metadata.load(keys, root_files, stac_cols)
     sizes = dict(con.execute(
         f"""SELECT key, struct_pack(size := size, etag := etag) FROM read_parquet('{listing}')
@@ -338,6 +344,11 @@ def _write_stac_parquet(tbl: pa.Table, dest: Path, row_group: int = 10_000):
 # Items, collections, catalogs
 # --------------------------------------------------------------------------
 
+def local_file_meta(path: Path) -> dict:
+    from finalize import sha256_multihash
+    return {"file:size": path.stat().st_size, "file:checksum": sha256_multihash(path)}
+
+
 def file_meta(ds, key):
     m = ds["sizes"].get(key)
     if not m:
@@ -411,6 +422,9 @@ def item_doc(ds, updated: str) -> dict:
                            "and the tile's href in NOAA's bucket as the `data` asset.",
             "table:row_count": summ["tiles"],
             "table:primary_geometry": "geometry",
+            # Set here, not only in tools/finalize.py, so items.parquet
+            # carries them too.
+            **local_file_meta(OUT / ds["dir"] / "tiles.parquet"),
         },
         "sample": {
             "href": HTTPS + quote(sample["key"]),
@@ -696,11 +710,14 @@ def write_index(datasets, updated):
     rows = [rows[i] for i in order]
     geoms = [geoms[i] for i in order]
     b = b[order]
-    t = pa.Table.from_pylist(rows)
-    t = t.set_column(t.schema.get_field_index("start_datetime"), "start_datetime",
-                     pa.array([datetime.fromisoformat(r["start_datetime"].replace("Z", "+00:00")) if r["start_datetime"] else None for r in rows], pa.timestamp("s", tz="UTC")))
-    t = t.set_column(t.schema.get_field_index("end_datetime"), "end_datetime",
-                     pa.array([datetime.fromisoformat(r["end_datetime"].replace("Z", "+00:00")) if r["end_datetime"] else None for r in rows], pa.timestamp("s", tz="UTC")))
+    for r in rows:
+        for k in ("start_datetime", "end_datetime"):
+            r[k] = datetime.fromisoformat(r[k].replace("Z", "+00:00")) if r[k] else None
+    # The types table:columns documents (site_config.DATASET_COLUMNS).
+    types = {"int32": pa.int32(), "int64": pa.int64(), "double": pa.float64(), "string": pa.string(),
+             "timestamp": pa.timestamp("s", tz="UTC")}
+    schema = pa.schema([(n, types[t]) for n, t, _ in cfg.DATASET_COLUMNS if n not in ("geometry", "bbox")])
+    t = pa.Table.from_pylist(rows, schema=schema)
     t = t.append_column("geometry", pa.array([shapely.to_wkb(g) for g in geoms], pa.binary()))
     t = t.append_column("bbox", geoparquet.bbox_array(b[:, 0], b[:, 1], b[:, 2], b[:, 3]))
     geoparquet.write(t, d_dir / "datasets.parquet", {g.geom_type for g in geoms}, row_group=2048)
@@ -849,12 +866,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--listing", default=str(WORK / "sources" / "listing.parquet"))
     ap.add_argument("--skip-partitions", action="store_true", help="reuse tiles.parquet partitions already in the tree")
+    ap.add_argument("--allow-partial", action="store_true",
+                    help="build from the summaries there are, while the header read runs (never publish this)")
     args = ap.parse_args()
     updated = (WORK / "sources" / "listed_at.txt").read_text().strip()
 
     import places as P
 
-    datasets = load_datasets(args.listing)
+    datasets = load_datasets(args.listing, args.allow_partial)
     by_year = assign_paths(datasets, P.Places())
     # Count guards before anything is written.
     ids = [d["d"] for d in datasets]

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Sync the published directory to object storage, 1:1.
 
-``catalog/`` *is* the published catalog: everything under it is published, and
+``publish_dir`` *is* the published catalog (here ``work/build/catalog``, the
+build output): everything under it is published, and
 nothing outside it ever is. That boundary is the whole publish contract, and it
 is enforced structurally — this script walks ``publish_dir`` and has no flag,
 argument, or config key that widens the walk. Config lives in
@@ -408,72 +409,28 @@ def upload_all(session, bucket: str, uploads: list[Upload], config: dict[str, st
     return failures
 
 
-def pending_sync_changes(path: Path | None = None,
-                         state_path: Path | None = None) -> list[str]:
+def build_guard(stats_path: Path | None = None, state_path: Path | None = None) -> list[str]:
     """Reasons the build in publish_dir must not be published.
 
-    The build's report (build/sync-collections.json) must exist, and every
-    collection in it must match sync/state.json as it is now: the same
-    collections, item digests and source_updated. A build made before a
-    newer sync commit was pulled fails this, as does a build with items the
-    state has not recorded."""
+    This repository: CI builds a five-dataset catalog into the same
+    publish_dir. Publishing it would replace the root, the index and the
+    docs of the full catalog. So the build's counts (work/build/stats.json)
+    must match the ones sync/state.json records, which tools/sync.py
+    prepare and tools/sync.py record write from a full build."""
     import json
-    path = path or ROOT / "build" / "sync-collections.json"
+    stats_path = stats_path or ROOT / "work" / "build" / "stats.json"
     state_path = state_path or ROOT / "sync" / "state.json"
-    if not path.exists():
-        return [f"{path.name} is missing; run tools/build.py"]
+    if not stats_path.exists():
+        return [f"{stats_path} is missing; run the build (README.md)"]
     if not state_path.exists():
-        return [f"{state_path} is missing"]
-    import hashlib
-    fp = path.parent / "state.sha256"
-    now = hashlib.sha256(state_path.read_bytes()).hexdigest()
-    if not fp.exists() or fp.read_text().strip() != now:
-        return ["the build was made from another sync/state.json; rebuild"]
-    changes = json.loads(path.read_text())
-    full = json.loads(state_path.read_text())
-    state = full["collections"]
+        return [f"{state_path} is missing; run tools/sync.py record after a full build"]
+    stats = json.loads(stats_path.read_text())
+    want = json.loads(state_path.read_text()).get("stats", {})
     out = []
-    table = path.parent / "catalog" / "checksums.parquet"
-    want = full.get("checksums_digest")
-    if want and (not table.exists() or hashlib.sha256(table.read_bytes()).hexdigest() != want):
-        out.append("checksums.parquet differs from the table sync/state.json records")
-    for c in sorted(set(changes) | set(state)):
-        ch, st = changes.get(c), state.get(c)
-        if ch is None or st is None:
-            out.append(f"{c}: in {'the state' if ch is None else 'the build'} only")
-        elif ch.get("items_digest") != st.get("items_digest"):
-            out.append(f"{c}: items differ from the state")
-        elif ch.get("source_updated") != st.get("source_updated"):
-            out.append(f"{c}: source_updated differs from the state")
+    for k in ("datasets", "tiles"):
+        if stats.get(k) != want.get(k):
+            out.append(f"the build has {stats.get(k)} {k}; sync/state.json records {want.get(k)}")
     return out
-
-
-def missing_archives(index: dict, prefix: str, state_path: Path | None = None,
-                     fetch=None) -> list[str]:
-    """Archives sync/state.json records that the bucket lacks or has at
-    another size. The state is the record, so the check holds even when the
-    local staging directory (build/archive/) was cleaned."""
-    import json
-    state_path = state_path or ROOT / "sync" / "state.json"
-    if not state_path.exists():
-        return []
-    missing = []
-    for cid, c in sorted(json.loads(state_path.read_text())["collections"].items()):
-        for v in c.get("versions", []):
-            key = f"{prefix.rstrip('/')}/{cid}/versions/{v['label']}.parquet".lstrip("/")
-            got = index.get(key)  # (size, etag), from remote_index
-            if got is None or got[0] != int(v["file:size"]):
-                missing.append(key)
-            elif fetch is not None:
-                # Same size is not the same bytes: check the digest too.
-                try:
-                    data = fetch(f"{cid}/versions/{v['label']}.parquet")
-                except Exception as exc:  # noqa: BLE001 - unreadable is not verified
-                    missing.append(f"{key} (unreadable: {exc})")
-                    continue
-                if "1220" + hashlib.sha256(data).hexdigest() != v["file:checksum"]:
-                    missing.append(f"{key} (bytes differ from the recorded checksum)")
-    return missing
 
 
 def main() -> int:
@@ -498,18 +455,15 @@ def main() -> int:
         print("catalog.publish.yaml still carries template values:")
         for value in stale:
             print(f"  {value}")
-        print("\nEdit write_prefix and public_base, then see SETUP.md.")
+        print("\nEdit write_prefix and public_base, then see README.md.")
         return 1
 
-    # This repository: a build whose items differ from sync/state.json would
-    # replace a published item index without archiving it. Only
-    # tools/sync.py prepare may fold such a change into the state.
-    pending = pending_sync_changes()
+    pending = build_guard()
     if pending:
         print("the build does not match sync/state.json:\n  "
-              + "\n  ".join(pending) + "\nRebuild after pulling main. If "
-              "items changed, let the sync workflow publish them: it "
-              "archives the outgoing indexes first.", file=sys.stderr)
+              + "\n  ".join(pending) + "\nA partial build (CI's) must never "
+              "publish. After a full build by hand, run tools/sync.py record.",
+              file=sys.stderr)
         return 1
 
     bucket, prefix = split_s3_uri(config["write_prefix"])
@@ -520,21 +474,6 @@ def main() -> int:
         return 1
 
     index = {} if args.force else remote_index(bucket, prefix, config)
-    if args.confirm:
-        # This repository: never replace an index before its archive landed.
-        idx = index if index else remote_index(bucket, prefix, config)
-        def fetch(rel: str) -> bytes:
-            import urllib.request
-            with urllib.request.urlopen(f"{config['public_base'].rstrip('/')}/{rel}",
-                                        timeout=120) as resp:
-                return resp.read()
-        missing = missing_archives(idx, prefix, fetch=fetch)
-        if missing:
-            print("these archives that sync/state.json records are not in "
-                  "the bucket:\n  " + "\n  ".join(missing) + "\nRun "
-                  "tools/upload_data.py --confirm first, or see README.md "
-                  "on recovery.", file=sys.stderr)
-            return 1
     changed = [u for u in uploads if args.force or not is_unchanged(u, index)]
 
     print(f"publish_dir: {config['publish_dir']}/")

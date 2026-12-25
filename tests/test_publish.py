@@ -433,10 +433,8 @@ with tempfile.TemporaryDirectory() as tmp:
     _publish.upload_all = fake_upload_all
     _publish.remote_index = lambda *a, **k: {}
     _publish.aws_session = lambda config: object()
-    real_pending = _publish.pending_sync_changes
-    real_unuploaded = _publish.missing_archives
-    _publish.pending_sync_changes = lambda *a: []
-    _publish.missing_archives = lambda *a, **k: []
+    real_guard = _publish.build_guard
+    _publish.build_guard = lambda *a: []
     argv = sys.argv
     try:
         for FAIL_DATA in (False, True):
@@ -460,8 +458,7 @@ with tempfile.TemporaryDirectory() as tmp:
         sys.argv = argv
         _publish.collect_uploads, _publish.load_config = real_collect, real_load
         _publish.upload_all = real_upload_all
-        _publish.pending_sync_changes = real_pending
-        _publish.missing_archives = real_unuploaded
+        _publish.build_guard = real_guard
 
 # --- wrapped gateway errors (this repository) --------------------------------
 # upload_file raises S3UploadFailedError from the ClientError that carries
@@ -501,50 +498,17 @@ check(rec.kwargs[0].get("endpoint_url") == "https://data.source.coop",
       "the gateway endpoint reaches the client")
 check("endpoint_url" not in rec.kwargs[1], "no endpoint means the AWS default")
 
-# --- the sync guard (this repository) ----------------------------------------
+# --- the build guard (this repository) ---------------------------------------
+# CI's five-dataset build sits in the same publish_dir; it must never publish.
 with tempfile.TemporaryDirectory() as tmp:
-    rep, st = Path(tmp) / "sync-collections.json", Path(tmp) / "state.json"
-    st.write_text('{"collections": {"a": {"items_digest": "1", "source_updated": "t"},'
-                  ' "b": {"items_digest": "2", "source_updated": "t"}}}')
-    import hashlib as _h
-    (Path(tmp) / "state.sha256").write_text(_h.sha256(st.read_bytes()).hexdigest() + "\n")
-    check(_publish.pending_sync_changes(rep, st) != [], "a missing build report blocks")
-    rep.write_text('{"a": {"items_digest": "1", "source_updated": "t"},'
-                   ' "b": {"items_digest": "2", "source_updated": "t"}}')
-    check(_publish.pending_sync_changes(rep, st) == [], "a build matching the state passes")
-    rep.write_text('{"a": {"items_digest": "1", "source_updated": "t"},'
-                   ' "b": {"items_digest": "OLD", "source_updated": "t"}}')
-    check(_publish.pending_sync_changes(rep, st) == ["b: items differ from the state"],
-          "a stale or unrecorded build blocks")
-    rep.write_text('{"a": {"items_digest": "1", "source_updated": "t"}}')
-    check(_publish.pending_sync_changes(rep, st) == ["b: in the state only"],
-          "a build missing a recorded year blocks")
-
-    # The fingerprint: a build from another state is refused.
-    (Path(tmp) / "state.sha256").write_text(_h.sha256(st.read_bytes()).hexdigest() + "\n")
-    rep.write_text('{"a": {"items_digest": "1", "source_updated": "t"},'
-                   ' "b": {"items_digest": "2", "source_updated": "t"}}')
-    check(_publish.pending_sync_changes(rep, st) == [], "same state, same build: passes")
-    st.write_text(st.read_text().replace('"t"}}}', '"t", "versions": []}}}'))
-    check(_publish.pending_sync_changes(rep, st) != [], "a state that moved on blocks")
-
-    st.write_text('{"collections": {"c": {"versions": [{"label": "2026-12-24", '
-                  '"file:size": 5, "file:checksum": "x"}]}}}')
-    key = "p/c/versions/2026-12-24.parquet"
-    check(_publish.missing_archives({}, "p", st) == [key], "a recorded archive missing blocks")
-    check(_publish.missing_archives({key: (5, "e")}, "p", st) == [], "a published archive passes")
-    check(_publish.missing_archives({key: (4, "e")}, "p", st) == [key], "a truncated archive blocks")
-    good = b"12345"
-    st.write_text(st.read_text().replace('"x"', '"1220' + _h.sha256(good).hexdigest() + '"'))
-    check(_publish.missing_archives({key: (5, "e")}, "p", st, fetch=lambda r: good) == [],
-          "matching bytes pass")
-    check(_publish.missing_archives({key: (5, "e")}, "p", st, fetch=lambda r: b"54321") != [],
-          "same size, other bytes block")
-
-    def boom(r):
-        raise OSError("down")
-    check(_publish.missing_archives({key: (5, "e")}, "p", st, fetch=boom) != [],
-          "an unreadable archive blocks")
+    stats, st = Path(tmp) / "stats.json", Path(tmp) / "state.json"
+    check(_publish.build_guard(stats, st) != [], "a missing build blocks")
+    stats.write_text('{"datasets": 5, "tiles": 62}')
+    check(_publish.build_guard(stats, st) != [], "a missing state blocks")
+    st.write_text('{"datasets": {}, "stats": {"datasets": 1131, "tiles": 2280000}}')
+    check(_publish.build_guard(stats, st) != [], "a partial build blocks")
+    stats.write_text('{"datasets": 1131, "tiles": 2280000}')
+    check(_publish.build_guard(stats, st) == [], "a build matching the state passes")
 
 if errors:
     print("\n".join(f"error  {e}" for e in errors))

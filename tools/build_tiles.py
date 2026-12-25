@@ -224,18 +224,30 @@ def build_dataset(g, d, rec, stac_items, wkts):
         "main_wkt_sha1": main,
         "footprint_wkb_hex": shapely.to_wkb(foot, hex=True) if foot is not None else None,
         "failed": bad,
+        "inputs": input_digest(rec, stac_items),
     }
     (OUT_SUMMARY / f"{g}__{d}.json").write_text(json.dumps(summary))
     return summary
 
 
-def stac_item_map(listing, g, d, con):
-    """{tile file name: NOAA STAC item href} for one dataset."""
-    rows = con.execute(
+def input_digest(rec, stac_items) -> str:
+    """A hash of what a dataset's tiles depend on besides its headers: the
+    year window for GPS times and NOAA's STAC item map."""
+    import hashlib
+    blob = json.dumps([_year_window(rec), sorted(stac_items.items())], default=str)
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
+def stac_item_maps(listing, con) -> dict:
+    """stac_item_map for every dataset, from one scan of the listing."""
+    out: dict = {}
+    for (k,) in con.execute(
         f"""SELECT key FROM read_parquet('{listing}')
-            WHERE starts_with(key, 'laz/{g}/{d}/stac/') AND key LIKE '%.copc.laz.json'"""
-    ).fetchall()
-    return {k.rsplit("/", 1)[1][: -len(".json")]: HTTPS + quote(k) for (k,) in rows}
+            WHERE regexp_matches(key, '^laz/[^/]+/[0-9]+/stac/') AND key LIKE '%.copc.laz.json'"""
+    ).fetchall():
+        _, g, d, _ = k.split("/", 3)
+        out.setdefault((g, d), {})[k.rsplit("/", 1)[1][: -len(".json")]] = HTTPS + quote(k)
+    return out
 
 
 def main():
@@ -250,19 +262,24 @@ def main():
     import metadata
 
     con = duckdb.connect()
+    listed = copc_folders(con, args.listing)
     datasets = [tuple(p.stem.split("__")) for p in sorted(HEADERS.glob("*__*.parquet"))]
+    datasets = [x for x in datasets if x in listed]
     if args.datasets:
         want = {tuple(x.split("/")) for x in args.datasets}
         datasets = [x for x in datasets if x in want]
     root_files, stac_cols = _root_files(con, args.listing)
     recs = metadata.load(datasets, root_files, stac_cols)
+    maps = stac_item_maps(args.listing, con)
     todo = []
     for g, d in datasets:
         h = HEADERS / f"{g}__{d}.parquet"
         s = OUT_SUMMARY / f"{g}__{d}.json"
         t = OUT_TILES / f"{g}__{d}.parquet"
         if s.exists() and t.exists() and s.stat().st_mtime >= h.stat().st_mtime:
-            if json.loads(s.read_text()).get("build_version") == BUILD_VERSION:
+            old = json.loads(s.read_text())
+            if (old.get("build_version") == BUILD_VERSION
+                    and old.get("inputs") == input_digest(recs[(g, d)], maps.get((g, d), {}))):
                 continue
         todo.append((g, d))
     print(f"{len(datasets)} datasets, {len(todo)} to build", file=sys.stderr, flush=True)
@@ -270,12 +287,20 @@ def main():
 
     def one(gd):
         g, d = gd
-        c = duckdb.connect()
-        return build_dataset(g, d, recs[(g, d)], stac_item_map(args.listing, g, d, c), wkts)
+        return build_dataset(g, d, recs[(g, d)], maps.get((g, d), {}), wkts)
 
     with cf.ThreadPoolExecutor(args.jobs) as ex:
         for s in ex.map(one, todo):
             print(f"{s['geoid']}/{s['id']}: {s['tiles']} tiles, {len(s['failed'])} failed", file=sys.stderr, flush=True)
+
+
+def copc_folders(con, listing) -> set[tuple[str, str]]:
+    """The (geoid, id) folders that hold .copc.laz files in this listing.
+    Caches for any other folder (a dataset NOAA removed or moved) are
+    ignored, so a stale cache never reaches the catalog."""
+    return {tuple(r) for r in con.execute(
+        f"""SELECT DISTINCT split_part(key, '/', 2), split_part(key, '/', 3)
+            FROM read_parquet('{listing}') WHERE key LIKE '%.copc.laz'""").fetchall()}
 
 
 def _root_files(con, listing):

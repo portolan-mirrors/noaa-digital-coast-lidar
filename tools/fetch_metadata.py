@@ -132,8 +132,10 @@ def main():
     wanted = []
     for g, d in copc_datasets:
         wanted.append(f"{PREFIX}{g}/{d}/stac/collection.json")
+        # metadata.load() falls back to these when the table row names no
+        # XML in the dataset's own folder; fetch them for every dataset.
+        wanted += root_xml.get((g, d), [])
         if d not in by_id:
-            wanted += root_xml.get((g, d), [])
             wanted.append(f"{PREFIX}{g}/{d}/index.html")
     for r in rows:
         for link in r["metadata"]:

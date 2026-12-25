@@ -134,10 +134,13 @@ def load(copc_datasets, root_files, stac_collections) -> dict:
                 k for k in rest
                 if k[len(rec["prefix"]):].startswith("metadata_") and k.endswith(".xml")
                 and "forHumans" not in k
+                and "forHumans" not in k
             )
             iso_key = cands[0] if cands else None
         rec["iso_key"] = iso_key
-        iso = parse_iso(_meta_file(iso_key)) if iso_key and _meta_file(iso_key).exists() else {}
+        if iso_key and not _meta_file(iso_key).exists():
+            raise SystemExit(f"{g}/{d}: ISO record {iso_key} is not cached; run tools/fetch_metadata.py")
+        iso = parse_iso(_meta_file(iso_key)) if iso_key else {}
         rec["iso"] = iso
         if not rec.get("name"):
             rec["name"] = iso.get("title") or _index_title(_meta_file(rec["prefix"] + "index.html"))

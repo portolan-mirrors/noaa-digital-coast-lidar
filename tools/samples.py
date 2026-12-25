@@ -35,6 +35,8 @@ def choose(path) -> dict:
                  m AS (SELECT quantile_disc(size, 0.5) AS med FROM t)
             SELECT key, size, etag FROM t, m ORDER BY abs(size - med), i LIMIT 1"""
     ).fetchone()
+    if row is None:  # every tile of the dataset failed the checks
+        return None
     return {"key": row[0], "size": row[1], "etag": row[2]}
 
 
@@ -62,7 +64,9 @@ def main():
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
     picks = {}
     for p in sorted(TILES.glob("*__*.parquet")):
-        picks[p.stem] = choose(p)
+        pick = choose(p)
+        if pick:
+            picks[p.stem] = pick
     todo = [(ds, s) for ds, s in picks.items()
             if cache.get(ds, {}).get("key") != s["key"] or cache[ds].get("etag") != s["etag"]]
     print(f"{len(picks)} datasets, {len(todo)} samples to hash", file=sys.stderr, flush=True)

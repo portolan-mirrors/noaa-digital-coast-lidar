@@ -264,7 +264,9 @@ def root_agents(datasets, by_decade, skipped, updated) -> str:
     pfrow = [[k, f"{v:,}"] for k, v in sorted(pf.items())]
     pfcheck = claim_check(f"'{TILES_URL}'", {"point_format": "point_format"}, {"n": "count(*)"},
                           sorted(pf.items()))
-    no_time = sum(1 for d in datasets if d["time_source"] != "gps")
+    src = Counter(d["time_source"] for d in datasets)
+    no_gps = sum(1 for d in datasets if d["summ"]["tiles_with_gps_time"] == 0)
+    some_gps = sum(1 for d in datasets if 0 < d["summ"]["tiles_with_gps_time"] < d["summ"]["tiles"])
     return f"""# Agent guide: {cfg.CATALOG_TITLE}
 
 {nav("catalog.json")}
@@ -296,8 +298,12 @@ items, and the folder name in the bucket (`laz/<geoid_folder>/<id>/`).
   the table's label, such as `2016 - 2017`). Collections are by that year.
 - Tile times come from the files only when the file says it uses adjusted
   standard GPS time and the time falls within a year of the dataset's
-  years; `time_source` says which. {no_time} datasets have no usable tile
-  times, so their items carry the dataset's period from the ISO record.
+  years; `time_source` says which. In {no_gps} datasets no tile has a
+  usable time, and in {some_gps} only some tiles do. A dataset item takes
+  its period from the tile times when every tile has one ({src.get("gps", 0)}
+  datasets), else from the ISO record's time period, widened to any tile times
+  ({src.get("iso", 0)}),
+  else from the years in NOAA's table ({src.get("year", 0)}).
 - `checksum` and `file:checksum` are an MD5 multihash (`d50110...`) taken
   from the S3 ETag; they are null where NOAA uploaded the file in parts,
   since that ETag is not an MD5. `size` is always set.
