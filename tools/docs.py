@@ -84,6 +84,14 @@ def bn(n) -> str:
     return f"{n / 1e9:,.1f}"
 
 
+def example_point(datasets):
+    """A point inside the footprint of the dataset with the most tiles, so
+    the example queries return rows in any build."""
+    big = max(datasets, key=lambda d: (d["summ"]["tiles"], d["item_id"]))
+    p = big["footprint"].representative_point()
+    return big, round(p.x, 3), round(p.y, 3)
+
+
 def tot(lst):
     return (len(lst), sum(d["summ"]["tiles"] for d in lst), sum(d["summ"]["bytes"] for d in lst),
             sum(d["summ"]["points"] for d in lst))
@@ -143,6 +151,7 @@ system to read a window, and drop `resolution` to read every point."""
 
 def root_readme(datasets, by_decade, skipped, updated) -> str:
     n, t, b, p = tot(datasets)
+    big, x, y = example_point(datasets)
     rows, exp = [], []
     for dec in sorted(by_decade):
         lst = by_decade[dec]
@@ -190,8 +199,8 @@ DuckDB over the tile index, from anywhere, with no credentials:
 ```sql
 SELECT dataset_id, tile_id, href, point_count, points_per_m2
 FROM '{TILES_URL}'
-WHERE bbox.xmin < -80.10 AND bbox.xmax > -80.15
-  AND bbox.ymin < 25.80 AND bbox.ymax > 25.75
+WHERE bbox.xmin < {x + 0.01:.3f} AND bbox.xmax > {x - 0.01:.3f}
+  AND bbox.ymin < {y + 0.01:.3f} AND bbox.ymax > {y - 0.01:.3f}
 ORDER BY dataset_id, tile_id
 LIMIT 5;
 ```
@@ -369,6 +378,7 @@ Read the [agent guide](AGENTS.md) for every column.
 
 
 def index_agents(datasets) -> str:
+    big, x, y = example_point(datasets)
     srcs = Counter(d["rec"].get("source") or "(not named)" for d in datasets)
     top = sorted(srcs.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
     names = ", ".join(lit(s) for s, _ in top)
@@ -413,8 +423,8 @@ Tiles of one dataset in a window, densest first:
 ```sql
 SELECT tile_id, href, point_count, points_per_m2
 FROM '{TILES_URL}'
-WHERE dataset_id = 10190
-  AND bbox.xmin < -164.5 AND bbox.xmax > -165.0
+WHERE dataset_id = {big['d']}
+  AND bbox.xmin < {x + 0.05:.3f} AND bbox.xmax > {x - 0.05:.3f}
 ORDER BY points_per_m2 DESC
 LIMIT 5;
 ```
@@ -424,7 +434,7 @@ Datasets over a point, newest first:
 ```sql
 SELECT dataset_id, name, year, source, points_per_m2
 FROM '{DATASETS_URL}'
-WHERE bbox.xmin <= -76.0 AND bbox.xmax >= -76.0 AND bbox.ymin <= 36.9 AND bbox.ymax >= 36.9
+WHERE bbox.xmin <= {x} AND bbox.xmax >= {x} AND bbox.ymin <= {y} AND bbox.ymax >= {y}
 ORDER BY year DESC
 LIMIT 5;
 ```

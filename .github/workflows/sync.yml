@@ -1,0 +1,193 @@
+name: Sync
+
+# Keep the mirror current with NOAA's bucket (automated-catalog-updates
+# skill). NOAA adds datasets to Digital Coast and reprocesses old ones with
+# no stated schedule, so the job runs weekly.
+#
+# The probe lists s3://noaa-nos-coastal-lidar-pds/laz/ (about 4,000
+# anonymous LIST requests, ten minutes) and compares one hash per dataset
+# folder with sync/state.json. Most runs stop there. When a folder moved,
+# tools/sync.py prepare restores the header cache and sample checksums from
+# the published catalog, reads only the new or replaced COPC headers, and
+# rebuilds. The job then gates the build, signs in, publishes (only changed
+# bytes upload), and runs the documented queries against the bucket. A
+# second job commits sync/state.json. See README.md, "How this mirror stays
+# current".
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild even when the listing is unchanged"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Rebuild and report the changed folders; publish nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One writer at a time.
+concurrency:
+  group: catalog-write
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Only main publishes, and the commit job pushes to main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # A large new dataset is tens of thousands of header reads, at about
+    # 100 a second.
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      changed: ${{ steps.prepare.outputs.changed }}
+      state_changed: ${{ steps.prepare.outputs.state_changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Install the build tools
+        run: python -m pip install -r requirements.txt
+
+      - name: Probe the bucket listing
+        id: probe
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          args=()
+          [ "$FORCE" = "true" ] && args+=(--force)
+          python3 tools/sync.py probe "${args[@]}"
+          cat work/build/sync-probe.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.probe.outputs.due == 'true'
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      # The same tools as ci.yml. Keep the two in step.
+      - name: Install the tiler and validators
+        if: steps.probe.outputs.due == 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q tippecanoe
+          python -m pip install 'rashid>=0.5.2,<0.6.0'
+          npm install --global stac-node-validator@2.0.0
+
+      - name: Rebuild
+        id: prepare
+        if: steps.probe.outputs.due == 'true'
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          python3 tools/sync.py prepare "${args[@]}"
+          cat work/build/sync-report.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Catalog gates
+        if: steps.prepare.outputs.changed == 'true'
+        env:
+          CI_LIGHT: "1"
+        run: |
+          python3 tests/run_all.py
+          python3 tests/test_queries.py --local-data
+
+      # Saved before any bucket write, so a run that fails after it
+      # published still leaves the state it published from.
+      - name: Keep the prepared state
+        if: steps.prepare.outputs.state_changed == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sync-state
+          path: sync/state.json
+          retention-days: 30
+
+      # Requested after the build and the gates, so the token covers only
+      # the upload. The role trusts every portolan-mirrors repository.
+      - name: Assume the Source Cooperative write role
+        if: steps.prepare.outputs.changed == 'true'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: arn:aws:iam::939788573396:role/source-coop-portolan-mirrors
+          role-session-name: ${{ github.event.repository.name }}-${{ github.run_id }}
+          aws-region: us-west-2
+
+      - name: Publish
+        if: steps.prepare.outputs.changed == 'true'
+        run: python3 tools/publish.py --confirm
+
+      - name: Run the documented queries against the bucket
+        if: steps.prepare.outputs.changed == 'true'
+        run: python3 tests/test_queries.py --live
+
+  # This job holds the only repository write token, and no cloud
+  # credentials. It runs only when the sync job succeeded.
+  commit:
+    needs: sync
+    if: needs.sync.outputs.state_changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sync-state
+          path: synced
+
+      - name: Commit sync/state.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cp synced/state.json sync/state.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sync/state.json
+          git diff --cached --quiet && { echo "nothing to commit"; exit 0; }
+          git commit -m "chore(sync): record the bucket state" -m "Published by $RUN_URL"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          git pull --rebase "$remote" main
+          git push "$remote" HEAD:main
+
+  # A failed run opens one issue, or comments on the open one.
+  report:
+    needs: [sync, commit]
+    if: always() && (needs.sync.result == 'failure' || needs.commit.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the sync issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Scheduled sync failed"
+          number=$(gh issue list -R "$REPO" --state open --search "in:title \"$title\"" \
+            --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          body="The scheduled sync failed: $RUN_URL. Nothing after the failed step ran. See README.md, \"How this mirror stays current\"."
+          if [ -n "$number" ]; then
+            gh issue comment "$number" -R "$REPO" --body "$body"
+          else
+            gh issue create -R "$REPO" --title "$title" --body "$body"
+          fi

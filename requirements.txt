@@ -1,0 +1,9 @@
+# The build and sync tooling (tools/). Versions as tested; take minor updates.
+boto3>=1.40,<2
+duckdb>=2.0.1,<2.1
+numpy>=2.3,<3
+pyarrow>=27,<28
+pyproj>=3.8,<4
+shapely>=2.2,<3
+stac-geoparquet>=0.9.1,<0.10
+urllib3>=2.5,<3

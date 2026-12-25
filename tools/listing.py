@@ -46,13 +46,18 @@ def dataset_prefixes(s3=None):
     return out
 
 
-def list_all(out_path):
+def list_all(out_path, only=None):
     from datetime import datetime, timezone
 
     started = datetime.now(timezone.utc).replace(microsecond=0)
     s3 = s3_client()
-    prefixes = dataset_prefixes(s3)
-    rows = _objects(s3, PREFIX, "/")
+    if only:
+        # A subset, for CI's test build: these dataset folders and the
+        # files at the top of laz/ and of each geoid folder.
+        prefixes = [f"{PREFIX}{x.strip('/')}/" for x in only]
+    else:
+        prefixes = dataset_prefixes(s3)
+    rows = _objects(s3, PREFIX, "/") + _objects(s3, PREFIX + "stac/", "/")
     for geoid in {p.rsplit("/", 2)[0] + "/" for p in prefixes}:
         rows += _objects(s3, geoid, "/")
     with cf.ThreadPoolExecutor(WORKERS) as ex:
@@ -79,10 +84,12 @@ def list_all(out_path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=str(WORK / "sources" / "listing.parquet"))
+    ap.add_argument("--only", nargs="*", metavar="GEOID/ID",
+                    help="list only these dataset folders (CI's test build)")
     args = ap.parse_args()
     from pathlib import Path
 
-    list_all(Path(args.out))
+    list_all(Path(args.out), args.only)
 
 
 if __name__ == "__main__":

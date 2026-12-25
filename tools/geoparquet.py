@@ -26,8 +26,9 @@ def hilbert_order(cx, cy, extent=None, bits: int = 16) -> np.ndarray:
         return np.zeros(0, dtype=np.int64)
     x0, y0, x1, y1 = extent or (cx.min(), cy.min(), cx.max(), cy.max())
     n = (1 << bits) - 1
-    xi = np.clip(((cx - x0) / max(x1 - x0, 1e-12) * n).astype(np.int64), 0, n)
-    yi = np.clip(((cy - y0) / max(y1 - y0, 1e-12) * n).astype(np.int64), 0, n)
+    # 2**bits cells per axis; the maximum falls in the last cell.
+    xi = np.clip(np.floor((cx - x0) / max(x1 - x0, 1e-12) * (n + 1)).astype(np.int64), 0, n)
+    yi = np.clip(np.floor((cy - y0) / max(y1 - y0, 1e-12) * (n + 1)).astype(np.int64), 0, n)
     d = np.zeros(len(cx), dtype=np.int64)
     s = 1 << (bits - 1)
     while s > 0:

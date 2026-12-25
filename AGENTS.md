@@ -30,23 +30,32 @@ One canonical home per fact. If a value like a color, URL, or policy line exists
 
 ## This Repository
 
-A template for a git-backed Portolan catalog. Repositories created from it
-inherit everything here, so a mistake in this file propagates.
+Builds and publishes the Portolan catalog
+`portolan-mirrors/noaa-digital-coast-lidar`: NOAA Digital Coast coastal
+lidar, linked in place as COPC in `s3://noaa-nos-coastal-lidar-pds/laz/`.
+README.md explains the build, the sync and publishing.
 
 ### The publish boundary
 
-`catalog/` is the published catalog. Everything in it is published, and
-nothing outside it ever is. Do not move a file into `catalog/` to make it
-publish, and do not add a path outside `publish_dir` to `tools/publish.py`.
-The boundary is the only thing standing between a scratch file and a public
-bucket, and it holds because it is structural rather than a list of
-exclusions.
+`publish_dir` in `catalog.publish.yaml` (`work/build/catalog`, the build
+output) is the published catalog. Everything in it is published, and nothing
+outside it ever is. `catalog/` holds the tracked inputs that the build copies
+into it: the root `catalog.json` and the thumbnails. Do not add a path
+outside `publish_dir` to `tools/publish.py`.
 
-### Data never enters git
+### No point data, anywhere
 
-Never commit a GeoParquet, COG, PMTiles, Zarr, or COPC file. If a gate needs
-bytes to check, generate them in CI. Git keeps every version of a binary
-forever and deleting it later reclaims nothing.
+Never copy a COPC, LAZ or LAS file into `work/build/catalog` or git. The
+catalog links NOAA's files; the only point bytes this repository reads are
+the first few KiB of each file (the header) and one whole sample tile per
+dataset, streamed through sha256 and discarded. Never commit a GeoParquet or
+PMTiles file either: the build generates them.
+
+### Point clouds are COPC
+
+Link only `.copc.laz` files whose header passes `tools/copc_header.py`
+(LAS 1.4, point format 6 to 8, COPC info VLR first). A dataset without COPC
+is listed in the root README as skipped, never linked as plain LAZ.
 
 ### The conformance allow-list
 
@@ -56,19 +65,12 @@ fires, why it is accepted, and the issue tracking its removal.
 
 ### Published agent guides
 
-Every claim in a `catalog/**/AGENTS.md` is either quoted from a source or
-measured from the data. An invented join key or column name produces a
-confident wrong answer that nothing downstream catches.
+`tools/docs.py` writes every README.md and AGENTS.md in the catalog. Every
+claim in them is quoted from NOAA's files, measured from the build, or says
+how the build makes a field. Each table of counts carries a claim check that
+`tests/test_queries.py` runs. Upstream text goes through `docs.md()`.
 
-### The links back to this repository
+### Contact
 
-`catalog/catalog.json` ships a `vcs` link and an `issues` link. Both hrefs are
-setup placeholders, so `tests/test_setup.py` catches a half-edited repository.
-The Portolan spec recommends these two links for a git-backed catalog. See
-[git-backed catalogs](https://github.com/portolan-sdi/portolan-spec/blob/main/specs/best-practices/git-backed-catalogs.md),
-which merged in August 2026.
-
-Keep both hrefs absolute. The repository sits outside the published catalog,
-so a relative href resolves against the public base URL. Each placeholder
-holds a `://`, because `tests/test_links.py` treats an href without one as a
-path and looks for it on disk.
+The only contact in the catalog, the docs and the providers is
+nissim@radiant.earth.
