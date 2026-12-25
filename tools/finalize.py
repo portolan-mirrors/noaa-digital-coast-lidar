@@ -57,7 +57,9 @@ def register_visuals(path: Path, doc: dict, styles: dict) -> None:
             "href": "./thumbnail.png", "type": "image/png", "roles": ["thumbnail"],
             "title": "Footprint map",
             "description": f"The default style ({default['title'].lower() if default else 'footprints'}) "
-                           "over a basemap, framed to the collection's extent.",
+                           "over a basemap, framed to where most of the collection's datasets lie "
+                           "(the 10th to 90th percentile of dataset centres); outlying datasets, such as "
+                           "those in Alaska or the Pacific islands, may fall outside the image.",
         }
 
 

@@ -37,7 +37,7 @@ from common import HTTPS, WORK
 HEADERS = WORK / "headers"
 OUT_TILES = WORK / "build" / "tiles"
 OUT_SUMMARY = WORK / "build" / "summary"
-BUILD_VERSION = "6"  # bump to force every dataset to rebuild
+BUILD_VERSION = "7"  # bump to force every dataset to rebuild
 
 TILE_SCHEMA = pa.schema([
     ("dataset_id", pa.string()),
@@ -194,9 +194,16 @@ def build_dataset(g, d, rec, stac_items, wkts):
     types = {gm.geom_type for gm in geoms} or {"Polygon"}
     geoparquet.write(table, OUT_TILES / f"{g}__{d}.parquet", types)
 
+    # Tiles whose header box is stretched by stray points far from the rest
+    # (one CT tile's box runs 330 km out to sea). Their tile rows keep the
+    # header box, which is what the file says; the dataset footprint and the
+    # item bbox leave them out, so a search far offshore does not match.
+    outlier = T.bounds_outliers(bounds) if n else np.zeros(0, dtype=bool)
+    core = [gm for gm, o in zip(geoms, outlier) if not o]
+    core_bounds = bounds[~outlier] if n else bounds
     # Dataset footprint: the union of tile footprints, simplified to ~30 m.
     if n:
-        snapped = [T.polygonal(x) for x in shapely.set_precision(np.array(geoms, dtype=object), 1e-7)]
+        snapped = [T.polygonal(x) for x in shapely.set_precision(np.array(core, dtype=object), 1e-7)]
         union = T.polygonal(shapely.union_all(np.array([x for x in snapped if not x.is_empty], dtype=object)))
         foot = T.polygonal(shapely.simplify(union, 0.0003, preserve_topology=True))
         if not foot.is_valid:
@@ -223,6 +230,9 @@ def build_dataset(g, d, rec, stac_items, wkts):
         "single_part_checksums": int(sum(1 for r in keep if T.md5_multihash(r["etag"]))),
         "bbox": [float(bounds[:, 0].min()), float(bounds[:, 1].min()),
                  float(bounds[:, 2].max()), float(bounds[:, 3].max())] if n else None,
+        "bbox_core": [float(core_bounds[:, 0].min()), float(core_bounds[:, 1].min()),
+                      float(core_bounds[:, 2].max()), float(core_bounds[:, 3].max())] if n else None,
+        "outlier_tiles": [tile_ids[i] for i in np.flatnonzero(outlier)],
         "z_range": [float(min(r["minz"] for r in keep)), float(max(r["maxz"] for r in keep))] if n else None,
         "start": min(t_s).isoformat() if t_s else None,
         "end": max(t_e).isoformat() if t_e else None,

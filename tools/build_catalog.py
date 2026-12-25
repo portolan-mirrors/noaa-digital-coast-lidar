@@ -378,7 +378,7 @@ MULTIPART_SHA = WORK / "sources" / "multipart_sha256.json"
 _multipart: dict | None = None
 
 
-def multipart_sha256(key: str, etag: str) -> str:
+def multipart_sha256(key: str, etag: str, size: int) -> str:
     """sha256 multihash of a file whose ETag is multipart (so not an MD5),
     downloaded once and cached by key and ETag. Only small metadata files
     (tile indexes, ISO records) take this path; point files never do."""
@@ -389,10 +389,13 @@ def multipart_sha256(key: str, etag: str) -> str:
         _multipart = json.loads(MULTIPART_SHA.read_text()) if MULTIPART_SHA.exists() else {}
     ck = f"{key}|{etag}"
     if ck not in _multipart:
-        h = hashlib.sha256()
+        h, got = hashlib.sha256(), 0
         with urllib.request.urlopen(HTTPS + quote(key), timeout=120) as r:
             for chunk in iter(lambda: r.read(1 << 20), b""):
                 h.update(chunk)
+                got += len(chunk)
+        if got != size:
+            raise SystemExit(f"{key}: read {got} bytes, the listing says {size}")
         _multipart[ck] = "1220" + h.hexdigest()
         MULTIPART_SHA.write_text(json.dumps(_multipart, indent=1, sort_keys=True))
     return _multipart[ck]
@@ -405,7 +408,7 @@ def file_meta(ds, key):
     out = {"file:size": m["size"]}
     ck = T.md5_multihash(m["etag"])
     if not ck and not key.endswith(".laz") and m["size"] <= 256 * 2**20:
-        ck = multipart_sha256(key, m["etag"])
+        ck = multipart_sha256(key, m["etag"], m["size"])
     if ck:
         out["file:checksum"] = ck
     return out
@@ -545,8 +548,9 @@ def item_doc(ds, updated: str) -> dict:
         "id": ds["item_id"],
         "collection": ds["cid"],
         "geometry": shapely.geometry.mapping(foot),
-        # The tiles' bounds: the simplified footprint lies inside them.
-        "bbox": list(summ["bbox"]),
+        # The bounds of the tiles other than header outliers (bbox_core): the
+        # simplified footprint lies inside them.
+        "bbox": list(summ.get("bbox_core") or summ["bbox"]),
         "properties": props,
         "links": links,
         "assets": assets,

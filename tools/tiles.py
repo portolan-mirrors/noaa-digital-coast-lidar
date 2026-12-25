@@ -183,3 +183,21 @@ def md5_multihash(etag: str) -> str | None:
             return None
         return "d50110" + etag.lower()
     return None
+
+
+OUTLIER_FACTOR = 100   # times the dataset's median tile box area
+OUTLIER_MIN_TILES = 10
+
+
+def bounds_outliers(bounds):
+    """Which tiles' lon/lat boxes are stretched by stray points: a box with
+    more than OUTLIER_FACTOR times the dataset's median box area, in a
+    dataset of at least OUTLIER_MIN_TILES tiles. Small datasets and evenly
+    large tiles (the coarse 1990s strips) are never flagged."""
+    import numpy as np
+    b = np.asarray(bounds, dtype=float).reshape(-1, 4)
+    area = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
+    if len(area) < OUTLIER_MIN_TILES:
+        return np.zeros(len(area), dtype=bool)
+    med = float(np.median(area))
+    return area > OUTLIER_FACTOR * med if med > 0 else np.zeros(len(area), dtype=bool)

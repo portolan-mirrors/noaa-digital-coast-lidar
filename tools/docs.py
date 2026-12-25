@@ -14,6 +14,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import site_config as cfg
+import tiles as T
 
 DATASETS_URL = cfg.public_url("index/datasets.parquet")
 TILES_URL = cfg.public_url("index/tiles.parquet")
@@ -150,8 +151,23 @@ system to read a window, and drop `resolution` to read every point."""
 # Root
 # --------------------------------------------------------------------------
 
-EVENT_WORDS = ("post", "hurricane", "sandy", "irma", "maria", "michael", "florence", "harvey",
-               "matthew", "katrina", "ike", "ian", "ida", "helene", "milton", "laura", "dorian")
+STORMS = ("sandy", "irma", "maria", "michael", "florence", "harvey", "matthew", "katrina", "ike",
+          "ian", "ida", "helene", "milton", "laura", "dorian", "isaac", "irene", "gustav", "rita",
+          "wilma", "charley", "frances", "ivan", "jeanne", "dennis", "sally", "zeta", "delta", "idalia")
+EVENT_RE = re.compile(
+    # "Post-Sandy", "Post Hurricane Harvey", "Pre-Sandy", "Post-Flood", "Post-El Nino"
+    r"\b(?:[Pp]ost|[Pp]re)[- ](?:[Hh]urricanes?\b|[A-Z][a-z]+)"
+    r"|\b[Hh]urricanes?\b|\b[Tt]ropical [Ss]torm\b"
+    r"|\(\s*(?i:" + "|".join(STORMS) + r")\s*\)")
+
+
+def is_event_name(name: str) -> bool:
+    """A dataset name that marks a storm or other event survey: "Post-Sandy",
+    "Pre-Sandy", "Post-Flood", "Hurricane Michael", "(Irma)". Bare storm
+    words that are also places ("Sandy River", "Florence County", "Idaho",
+    "Milton Freewater") do not count. Case matters: NOAA capitalises the
+    event after "Post"."""
+    return bool(EVENT_RE.search(name or ""))
 
 
 def fitness(datasets, by_decade) -> str:
@@ -168,8 +184,9 @@ def fitness(datasets, by_decade) -> str:
     check = claim_check(f"'{DATASETS_URL}'", {"decade": "CAST(year // 10 * 10 AS VARCHAR) || 's'"},
                         {"n": "count(*)", "n2": "count(*) FILTER (WHERE points_per_m2 >= 2)",
                          "n8": "count(*) FILTER (WHERE points_per_m2 >= 8)"}, exp)
-    pat = re.compile(r"\b(" + "|".join(EVENT_WORDS) + r")", re.I)
-    events = sum(1 for d in datasets if pat.search(d["rec"]["name"] or ""))
+    events = sum(1 for d in datasets if is_event_name(d["rec"]["name"]))
+    echeck = claim_check(f"'{DATASETS_URL}'", {}, {"n": f"count(*) FILTER (WHERE regexp_matches(name, {lit(EVENT_RE.pattern)}))"},
+                         [(events,)])
     return f"""## Fitness for use
 
 NOAA's [Coastal Topographic Lidar page](https://coast.noaa.gov/digitalcoast/data/coastallidar.html)
@@ -197,11 +214,14 @@ specification states (see the [agent guide](AGENTS.md)). A dataset below 2
 here is below QL2 unless its footprint takes in large empty areas, such as
 deep water in a bathymetric survey. Low-density datasets suit regional
 terrain and shoreline work, not building- or parcel-scale work. Coverage is coastal and uneven:
-{events} dataset names mark a storm or a post-event survey (Sandy, Irma,
-Michael, Florence and others), so storm-hit coasts have repeat surveys and
-many other places have one or none. Datasets keep their delivered vertical
+{events} dataset names mark a storm or other event survey ("Post-Sandy",
+"Hurricane Michael", "(Irma)", "Post-Flood" and the like, matched by `docs.is_event_name` in the
+repository), so storm-hit coasts tend to have repeat surveys while many other
+places have one or none. Datasets keep their delivered vertical
 datum (see the geoid folders in the agent guide): convert to one datum before
-differencing two surveys."""
+differencing two surveys.
+
+{echeck}"""
 
 
 def root_readme(datasets, by_decade, skipped, updated) -> str:
@@ -308,6 +328,24 @@ is in each ISO record.
 """
 
 
+def outlier_rule(datasets) -> str:
+    """The rule on tiles whose header box is stretched by stray points,
+    with the datasets and tiles concerned, from the summaries."""
+    hit = sorted(((int(d["d"]), d["summ"].get("outlier_tiles") or []) for d in datasets
+                  if d["summ"].get("outlier_tiles")), key=lambda x: x[0])
+    if not hit:
+        return ("- No tile's header box is far larger than its dataset's other tiles (more than "
+                f"{T.OUTLIER_FACTOR} times the median area).")
+    k = sum(len(t) for _, t in hit)
+    shown = ", ".join(f"{i} (`{'`, `'.join(t[:2])}`{', ...' if len(t) > 2 else ''})" for i, t in hit[:12])
+    more = f", and {len(hit) - 12} more datasets" if len(hit) > 12 else ""
+    return (f"- {k} tiles in {len(hit)} datasets have a header box more than {T.OUTLIER_FACTOR} times "
+            "their dataset's median tile box, from stray points far from the rest (one Connecticut "
+            "tile's box runs out to sea past Cape Cod). Their rows in the tile files keep the header "
+            "box, which is what the file says; the dataset's footprint and its item `bbox` leave them "
+            f"out, so a dataset search does not match open water. The tiles: {shown}{more}.")
+
+
 def root_agents(datasets, by_decade, skipped, updated) -> str:
     n, t, b, p = tot(datasets)
     folders = Counter(d["g"] for d in datasets)
@@ -368,6 +406,7 @@ items, and the folder name in the bucket (`laz/<geoid_folder>/<id>/`).
   since that ETag is not an MD5. `size` is always set. The few small
   metadata assets (tile indexes, ISO records) uploaded in parts carry a
   SHA-256 multihash (`1220...`) computed from the file instead.
+{outlier_rule(datasets)}
 - `region` is the Natural Earth admin-1 division (a US state by name) the
   footprint overlaps most. `regions` on the item lists every one it
   overlaps, largest first.
@@ -775,7 +814,7 @@ WHERE {group_where(year, lst)}
 ORDER BY tile_count DESC;
 ```
 
-Item properties are listed in the [year agent guide](../AGENTS.md).
+Item properties are listed in the [catalog agent guide](../../../AGENTS.md#dataset-item-properties).
 """
 
 

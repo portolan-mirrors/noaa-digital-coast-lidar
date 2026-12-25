@@ -226,6 +226,51 @@ except SystemExit:
 cc = D.claim_check("t", {"k": "k"}, {"n": "count(*)"}, [("a", 1)])
 check(cc.startswith("<!-- claim check:") and cc.endswith("-->"), "a claim check is one HTML comment")
 
+import docs as D  # noqa: E402
+
+for name, want in [("2012 USGS EAARL-B Lidar: Pre-Sandy (NJ)", True),
+                   ("2019 - 2020 NOAA NGS Topobathy Lidar: Hurricane Michael (NW Florida)", True),
+                   ("2017 USACE FEMA Topobathy Lidar: Florida Keys, and Collier County (Irma)", True),
+                   ("2012 MN DNR Lidar: Duluth Post-Flood", True),
+                   ("2008 USDA Lidar: Sandy River (OR)", False),
+                   ("2009 SC DNR Lidar: Florence County, SC", False),
+                   ("2015 OLC Lidar: Big Wood Idaho", False),
+                   ("2016 OLC Lidar: Milton Freewater, OR", False)]:
+    check(D.is_event_name(name) == want, f"event name {want}: {name}")
+
+
+class _Places:
+    def of(self, foot):
+        return foot, [foot], {}
+
+
+def _ds(d, year, place, source):
+    return {"d": str(d), "year": year, "footprint": place, "rec": {"source": source}}
+
+
+_old_group_at = B.cfg.GROUP_AT
+B.cfg.GROUP_AT = 3
+try:
+    small = [_ds(1, "2001", "Ohio", "A"), _ds(2, "2001", "Ohio", "B")]
+    B.assign_paths(small, _Places())
+    check(all(x["group"] is None for x in small), "a year under GROUP_AT has no groups")
+    big = [_ds(10, "2002", "Ohio", "A"), _ds(11, "2002", "Ohio", "B"),
+           _ds(12, "2002", "Texas", "A"), _ds(13, "2002", "Texas", None), _ds(14, "2002", "Texas", "A")]
+    B.assign_paths(big, _Places())
+    g = {x["d"]: (x["group"], x["group_source"]) for x in big}
+    check(g["10"] == ("ohio", None) and g["11"] == ("ohio", None), "a place under GROUP_AT keeps its slug")
+    check(g["12"] == ("texas-a", "A") and g["14"] == ("texas-a", "A"), "a place at GROUP_AT splits by source")
+    check(g["13"] == ("texas-source-not-named", ""), "no source agency: the 'source not named' group")
+    check(big[2]["dir"] == "2000s/2002/texas-a/dav-12", "split groups sit at the same depth")
+finally:
+    B.cfg.GROUP_AT = _old_group_at
+
+import numpy as _np  # noqa: E402
+_b = _np.array([[0, 0, 1, 1]] * 20 + [[0, 0, 40, 40]])
+check(list(T.bounds_outliers(_b)) == [False] * 20 + [True], "a stretched tile box is an outlier")
+check(not T.bounds_outliers(_b[:5]).any(), "datasets under ten tiles have no outliers")
+check(not T.bounds_outliers(_np.array([[0, 0, 40, 40]] * 12)).any(), "evenly large tiles are not outliers")
+
 print()
 if FAILS:
     print(f"{len(FAILS)} failed")
