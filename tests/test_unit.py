@@ -266,10 +266,12 @@ finally:
     B.cfg.GROUP_AT = _old_group_at
 
 import numpy as _np  # noqa: E402
-_b = _np.array([[0, 0, 1, 1]] * 20 + [[0, 0, 40, 40]])
+_b = _np.array([[i, 0, i + 1, 1] for i in range(20)] + [[0, 0, 60, 40]])
 check(list(T.bounds_outliers(_b)) == [False] * 20 + [True], "a stretched tile box is an outlier")
 check(not T.bounds_outliers(_b[:5]).any(), "datasets under ten tiles have no outliers")
 check(not T.bounds_outliers(_np.array([[0, 0, 40, 40]] * 12)).any(), "evenly large tiles are not outliers")
+_inside = _np.array([[i % 20, i // 20, i % 20 + 1, i // 20 + 1] for i in range(400)] + [[2, 2, 18, 18]])
+check(not T.bounds_outliers(_inside).any(), "a large tile inside the others' extent is not an outlier")
 
 print()
 if FAILS:

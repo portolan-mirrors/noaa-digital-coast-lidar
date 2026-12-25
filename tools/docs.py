@@ -340,10 +340,11 @@ def outlier_rule(datasets) -> str:
     shown = ", ".join(f"{i} (`{'`, `'.join(t[:2])}`{', ...' if len(t) > 2 else ''})" for i, t in hit[:12])
     more = f", and {len(hit) - 12} more datasets" if len(hit) > 12 else ""
     return (f"- {k} tiles in {len(hit)} datasets have a header box more than {T.OUTLIER_FACTOR} times "
-            "their dataset's median tile box, from stray points far from the rest (one Connecticut "
-            "tile's box runs out to sea past Cape Cod). Their rows in the tile files keep the header "
-            "box, which is what the file says; the dataset's footprint and its item `bbox` leave them "
-            f"out, so a dataset search does not match open water. The tiles: {shown}{more}.")
+            "their dataset's median tile box that also reaches well beyond the dataset's other tiles "
+            "(one Connecticut tile's box runs out to sea past Cape Cod). The build reads only the "
+            "headers, so it does not know which points stretch the box. Their rows in the tile files "
+            "keep the header box, which is what the file says; the dataset's footprint and its item "
+            f"`bbox` leave them out, so a dataset search does not match open water. The tiles: {shown}{more}.")
 
 
 def root_agents(datasets, by_decade, skipped, updated) -> str:

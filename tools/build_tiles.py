@@ -37,7 +37,7 @@ from common import HTTPS, WORK
 HEADERS = WORK / "headers"
 OUT_TILES = WORK / "build" / "tiles"
 OUT_SUMMARY = WORK / "build" / "summary"
-BUILD_VERSION = "7"  # bump to force every dataset to rebuild
+BUILD_VERSION = "8"  # bump to force every dataset to rebuild
 
 TILE_SCHEMA = pa.schema([
     ("dataset_id", pa.string()),

@@ -17,6 +17,7 @@ import sys
 import duckdb
 import numpy as np
 
+import site_config as cfg
 from common import WORK
 
 
@@ -29,7 +30,7 @@ def main() -> int:
     ).fetchall()
     b = np.array(rows, dtype=float)
     cx, cy = (b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2
-    if len(b) >= 5:
+    if len(b) >= cfg.THUMB_PERCENTILE_MIN:
         lo_x, hi_x = np.quantile(cx, [0.1, 0.9])
         lo_y, hi_y = np.quantile(cy, [0.1, 0.9])
         inside = (cx >= lo_x) & (cx <= hi_x) & (cy >= lo_y) & (cy <= hi_y)

@@ -187,17 +187,28 @@ def md5_multihash(etag: str) -> str | None:
 
 OUTLIER_FACTOR = 100   # times the dataset's median tile box area
 OUTLIER_MIN_TILES = 10
+OUTLIER_MARGIN = 0.25  # of the other tiles' extent, each side
 
 
 def bounds_outliers(bounds):
     """Which tiles' lon/lat boxes are stretched by stray points: a box with
-    more than OUTLIER_FACTOR times the dataset's median box area, in a
-    dataset of at least OUTLIER_MIN_TILES tiles. Small datasets and evenly
-    large tiles (the coarse 1990s strips) are never flagged."""
+    more than OUTLIER_FACTOR times the dataset's median box area, that also
+    reaches more than OUTLIER_MARGIN of the other tiles' extent beyond it,
+    in a dataset of at least OUTLIER_MIN_TILES tiles. Large tiles inside the
+    dataset's extent (place-wide model-point files) and evenly large tiles
+    (the coarse 1990s strips) are never flagged."""
     import numpy as np
     b = np.asarray(bounds, dtype=float).reshape(-1, 4)
+    none = np.zeros(len(b), dtype=bool)
+    if len(b) < OUTLIER_MIN_TILES:
+        return none
     area = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
-    if len(area) < OUTLIER_MIN_TILES:
-        return np.zeros(len(area), dtype=bool)
     med = float(np.median(area))
-    return area > OUTLIER_FACTOR * med if med > 0 else np.zeros(len(area), dtype=bool)
+    big = area > OUTLIER_FACTOR * med if med > 0 else none
+    if not big.any() or big.all():
+        return none
+    rest = b[~big]
+    x0, y0, x1, y1 = rest[:, 0].min(), rest[:, 1].min(), rest[:, 2].max(), rest[:, 3].max()
+    mx, my = OUTLIER_MARGIN * (x1 - x0), OUTLIER_MARGIN * (y1 - y0)
+    beyond = (b[:, 0] < x0 - mx) | (b[:, 2] > x1 + mx) | (b[:, 1] < y0 - my) | (b[:, 3] > y1 + my)
+    return big & beyond

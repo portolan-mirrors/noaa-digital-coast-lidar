@@ -24,6 +24,17 @@ OUT = WORK / "build" / "catalog"
 STYLES = WORK / "build" / "visuals" / "styles.json"
 
 
+def thumb_frame_text(doc) -> str:
+    """What the thumbnail frame shows, by the rule tools/thumb_bbox.py applies."""
+    a = doc["assets"]
+    n = (a.get("items") or a.get("datasets") or {}).get("table:row_count") or 0
+    if n >= cfg.THUMB_PERCENTILE_MIN:
+        return ("framed to where most of the collection's datasets lie (the 10th to 90th percentile "
+                "of dataset centres); outlying datasets, such as those in Alaska or the Pacific "
+                "islands, may fall outside the image.")
+    return "framed to every dataset in the collection."
+
+
 def sha256_multihash(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -57,9 +68,7 @@ def register_visuals(path: Path, doc: dict, styles: dict) -> None:
             "href": "./thumbnail.png", "type": "image/png", "roles": ["thumbnail"],
             "title": "Footprint map",
             "description": f"The default style ({default['title'].lower() if default else 'footprints'}) "
-                           "over a basemap, framed to where most of the collection's datasets lie "
-                           "(the 10th to 90th percentile of dataset centres); outlying datasets, such as "
-                           "those in Alaska or the Pacific islands, may fall outside the image.",
+                           "over a basemap, " + thumb_frame_text(doc),
         }
 
 

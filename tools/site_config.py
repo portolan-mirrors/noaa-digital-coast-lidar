@@ -164,7 +164,7 @@ DATASET_COLUMNS = [
     ("tiles_href", "string", "The dataset's tile index (STAC-GeoParquet) in this mirror."),
     ("dav_href", "string", "The dataset in NOAA's Data Access Viewer."),
     ("noaa_stac_href", "string", "NOAA's STAC collection for the dataset, where NOAA publishes one."),
-    ("geometry", "geometry", "Dataset footprint, OGC:CRS84: the union of its tile footprints, simplified to 0.0003 degrees."),
+    ("geometry", "geometry", "Dataset footprint, OGC:CRS84: the union of its tile footprints, simplified to 0.0003 degrees. Tiles whose header box is oversized and reaches well beyond the dataset's other tiles are left out of the union; the root agent guide lists them."),
     ("bbox", "struct<xmin, ymin, xmax, ymax>", "Bounding box of `geometry`, the GeoParquet covering column. A footprint that crosses the antimeridian is split there, and its box runs from -180 to 180, so a window query never misses it; test `geometry` for an exact answer."),
 ]
 
@@ -227,3 +227,7 @@ CRS_COLUMNS = [
     ("wkt_sha1", "string", "SHA-1 of the WKT, the join key of `tile-headers.parquet`."),
     ("wkt", "string", "The OGC WKT of the coordinate system, as stored in the files."),
 ]
+
+# Thumbnails frame the 10th to 90th percentile of dataset centres when a
+# collection has at least this many datasets, else every dataset.
+THUMB_PERCENTILE_MIN = 5
