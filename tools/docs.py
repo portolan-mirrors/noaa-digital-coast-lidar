@@ -345,7 +345,7 @@ def outlier_rule(datasets) -> str:
             "(one Connecticut tile's box runs out to sea past Cape Cod). The build reads only the "
             "headers, so it does not know which points stretch the box. Their rows in the tile files "
             "keep the header box, which is what the file says; the dataset's footprint and its item "
-            f"`bbox` leave them out, so a dataset search does not match open water. The tiles: {shown}{more}.")
+            f"`bbox` leave them out, so a dataset search does not match places far from the data. The tiles: {shown}{more}.")
 
 
 def root_agents(datasets, by_decade, skipped, updated) -> str:
