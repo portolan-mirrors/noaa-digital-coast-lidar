@@ -472,8 +472,8 @@ def main() -> int:
     if pending:
         print("the build does not match sync/state.json:\n  "
               + "\n  ".join(pending) + "\nA partial build (CI's) must never "
-              "publish. After a full listing and build by hand from a listing "
-              "newer than the recorded one, run tools/sync.py record.",
+              "publish. After a full build by hand, from the recorded listing "
+              "or a newer one, run tools/sync.py record.",
               file=sys.stderr)
         return 1
 
