@@ -132,7 +132,7 @@ def load(copc_datasets, root_files, stac_collections) -> dict:
         if not iso_key or iso_key not in rest:
             cands = sorted(
                 k for k in rest
-                if k[len(rec["prefix"]):].startswith("metadata_") and k.endswith(".xml")
+                if "metadata" in k[len(rec["prefix"]):] and k.endswith(".xml")
                 and "forHumans" not in k
                 and "forHumans" not in k
             )

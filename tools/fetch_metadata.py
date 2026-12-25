@@ -122,7 +122,7 @@ def main():
     root_xml = {}
     for (k,) in con.execute(
         f"""SELECT key FROM read_parquet('{args.listing}')
-            WHERE regexp_matches(key, '^laz/[^/]+/[^/]+/metadata_[^/]*\\.xml$')
+            WHERE regexp_matches(key, '^laz/[^/]+/[^/]+/[^/]*metadata[^/]*\\.xml$')
               AND key NOT LIKE '%forHumans%'"""
     ).fetchall():
         root_xml.setdefault(tuple(k.split("/")[1:3]), []).append(k)

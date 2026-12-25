@@ -125,6 +125,11 @@ def start_year(rec, start) -> str:
         return m.group(1)
     if start:
         return start[:4]
+    # Not in NOAA's table and no usable times: the year that leads the
+    # dataset's name (from its ISO title or index.html), as NOAA names them.
+    m = re.match(r"^\s*(\d{4})\b", rec.get("name") or "")
+    if m:
+        return m.group(1)
     raise SystemExit(f"dataset {rec['id']} has no year")
 
 
