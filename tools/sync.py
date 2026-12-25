@@ -250,8 +250,13 @@ def record(args) -> int:
     if stats.get("listing_digest") != listing_digest(new):
         print("work/build was built from another listing; build again", file=sys.stderr)
         return 1
-    state = {"listed_at": (WORK / "sources" / "listed_at.txt").read_text().strip(),
-             "datasets": new, "stats": stats}
+    listed_at = (WORK / "sources" / "listed_at.txt").read_text().strip()
+    old = load_state()
+    if old.get("listed_at", "") > listed_at and old.get("datasets") != new:
+        print(f"sync/state.json records a newer listing ({old['listed_at']}) than work/ ({listed_at}); "
+              "run listing.py and build again, then record", file=sys.stderr)
+        return 1
+    state = {"listed_at": listed_at, "datasets": new, "stats": stats}
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
     print(f"recorded {len(state['datasets'])} folders", file=sys.stderr)

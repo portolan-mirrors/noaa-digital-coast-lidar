@@ -436,7 +436,7 @@ def build_guard(stats_path: Path | None = None, state_path: Path | None = None) 
     recorded = hashlib.sha256(json.dumps(state.get("datasets", {}), sort_keys=True).encode()).hexdigest()[:20]
     if stats.get("listing_digest") != recorded:
         out.append("the build was made from another listing than sync/state.json records; "
-                   "pull main and build again")
+                   "pull main, run listing.py and build again")
     for k in ("datasets", "tiles"):
         if stats.get(k) != want.get(k):
             out.append(f"the build has {stats.get(k)} {k}; sync/state.json records {want.get(k)}")
@@ -472,7 +472,8 @@ def main() -> int:
     if pending:
         print("the build does not match sync/state.json:\n  "
               + "\n  ".join(pending) + "\nA partial build (CI's) must never "
-              "publish. After a full build by hand, run tools/sync.py record.",
+              "publish. After a full listing and build by hand from a listing "
+              "newer than the recorded one, run tools/sync.py record.",
               file=sys.stderr)
         return 1
 

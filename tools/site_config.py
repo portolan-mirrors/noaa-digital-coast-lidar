@@ -119,8 +119,8 @@ TILE_PARTITION_COLUMNS = [
     ("stac_extensions", "list<string>", "Extensions the row uses: pointcloud v1.0.0, projection v2.0.0, file v2.1.0."),
     ("id", "string", "Tile id: the file name without `.copc.laz` (with the subfolder when two subfolders hold the same name). Unique within the dataset."),
     ("collection", "string", "The year collection the dataset item belongs to."),
-    ("geometry", "geometry", "Tile footprint in OGC:CRS84: the bounding box in the file's LAS header, reprojected from the file's own coordinate system with 4 points per edge. A tile of one point gets a box of 1 unit of that system around it."),
-    ("bbox", "struct<xmin, ymin, xmax, ymax>", "Bounding box of `geometry`, the GeoParquet covering column."),
+    ("geometry", "geometry", "Tile footprint in OGC:CRS84: the bounding box in the file's LAS header, reprojected from the file's own coordinate system with 4 points per edge. A tile of one point gets a box of 1 unit of that system around it. A footprint that crosses the antimeridian is a MultiPolygon split there."),
+    ("bbox", "struct<xmin, ymin, xmax, ymax>", "Bounding box of `geometry`, the GeoParquet covering column. A footprint that crosses the antimeridian is split there, and its box runs from -180 to 180."),
     ("links", "list<struct<rel, href, type, title>>", "`parent`, the dataset item JSON; `collection`, the year collection; `alternate`, NOAA's STAC item for the tile where NOAA publishes one."),
     ("assets", "struct", "`data`: the COPC file in NOAA's bucket (`href`, `type` `application/vnd.laszip+copc`, `file:size`, and `file:checksum` where the S3 ETag is an MD5)."),
     ("datetime", "timestamp", "Always null: each row has a start and end time."),
@@ -165,7 +165,7 @@ DATASET_COLUMNS = [
     ("dav_href", "string", "The dataset in NOAA's Data Access Viewer."),
     ("noaa_stac_href", "string", "NOAA's STAC collection for the dataset, where NOAA publishes one."),
     ("geometry", "geometry", "Dataset footprint, OGC:CRS84: the union of its tile footprints, simplified to 0.0003 degrees."),
-    ("bbox", "struct<xmin, ymin, xmax, ymax>", "Bounding box of `geometry`, the GeoParquet covering column."),
+    ("bbox", "struct<xmin, ymin, xmax, ymax>", "Bounding box of `geometry`, the GeoParquet covering column. A footprint that crosses the antimeridian is split there, and its box runs from -180 to 180, so a window query never misses it; test `geometry` for an exact answer."),
 ]
 
 TILE_INDEX_COLUMNS = [
@@ -190,7 +190,7 @@ TILE_INDEX_COLUMNS = [
     ("time_source", "string", "`gps` when the file's GPS times gave a time, else null."),
     ("upstream_stac_item", "string", "NOAA's STAC item for the tile, where NOAA publishes one."),
     ("geometry", "geometry", "Tile footprint, OGC:CRS84 (see the partition `geometry`)."),
-    ("bbox", "struct<xmin, ymin, xmax, ymax>", "Bounding box of `geometry`, the GeoParquet covering column."),
+    ("bbox", "struct<xmin, ymin, xmax, ymax>", "Bounding box of `geometry`, the GeoParquet covering column. A footprint that crosses the antimeridian is split there, and its box runs from -180 to 180, so a window query never misses it; test `geometry` for an exact answer."),
 ]
 
 
