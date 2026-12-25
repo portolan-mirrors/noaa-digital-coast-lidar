@@ -28,6 +28,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import shapely
+import shapely.errors
 
 import geoparquet
 import tiles as T
@@ -123,7 +124,7 @@ def build_dataset(g, d, rec, stac_items, wkts):
             continue
         poly = T.ring_polygon(ring)
         if not poly.is_valid or poly.area == 0:
-            poly = shapely.make_valid(poly)
+            poly = T.polygonal(shapely.make_valid(poly))
             if poly.is_empty or poly.area == 0:
                 bad.append({"key": r["key"], "error": "empty footprint (zero-area header box)"})
                 continue
@@ -195,8 +196,16 @@ def build_dataset(g, d, rec, stac_items, wkts):
 
     # Dataset footprint: the union of tile footprints, simplified to ~30 m.
     if n:
-        union = shapely.union_all(shapely.set_precision(np.array(geoms, dtype=object), 1e-7))
-        foot = shapely.make_valid(shapely.simplify(union, 0.0003, preserve_topology=True))
+        snapped = [T.polygonal(x) for x in shapely.set_precision(np.array(geoms, dtype=object), 1e-7)]
+        union = T.polygonal(shapely.union_all(np.array([x for x in snapped if not x.is_empty], dtype=object)))
+        foot = T.polygonal(shapely.simplify(union, 0.0003, preserve_topology=True))
+        if not foot.is_valid:
+            # Simplified parts can overlap. make_valid fails on some of
+            # those ("mixed-dimension"), so fall back to a zero buffer.
+            try:
+                foot = T.polygonal(shapely.make_valid(foot))
+            except shapely.errors.GEOSException:
+                foot = T.polygonal(foot.buffer(0))
         foot = shapely.normalize(foot)
     else:
         foot = None

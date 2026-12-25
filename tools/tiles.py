@@ -128,6 +128,26 @@ def footprints(wkt: str, minx, miny, maxx, maxy, n: int = 4):
     return np.stack([lon, lat], axis=-1)
 
 
+def polygonal(g):
+    """Only the polygon parts of a geometry: make_valid and set_precision can
+    leave lines or points beside them (a GeometryCollection), which later
+    overlays refuse as mixed-dimension input."""
+    import shapely
+    if g is None or g.is_empty or g.geom_type in ("Polygon", "MultiPolygon"):
+        return g
+    parts = []
+    for p in getattr(g, "geoms", [g]):
+        if p.geom_type == "Polygon":
+            parts.append(p)
+        elif p.geom_type in ("MultiPolygon", "GeometryCollection"):
+            q = polygonal(p)
+            if q is not None and not q.is_empty:
+                parts += list(getattr(q, "geoms", [q]))
+    if not parts:
+        return shapely.Polygon()
+    return parts[0] if len(parts) == 1 else shapely.MultiPolygon(parts)
+
+
 def ring_polygon(ring):
     """A lon/lat ring as a Polygon, or as a MultiPolygon split at the
     antimeridian when the ring crosses it (RFC 7946 section 3.1.9). A ring

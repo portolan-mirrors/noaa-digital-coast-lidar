@@ -145,6 +145,10 @@ check(cross.geom_type == "MultiPolygon" and abs(cross.area - 1.0) < 1e-9,
       "a tile across the antimeridian splits into two parts of the right area")
 check(T.ring_polygon(np.array([[1, 1], [2, 1], [2, 2], [1, 2], [1, 1.0]])).geom_type == "Polygon",
       "a tile elsewhere stays one polygon")
+import shapely  # noqa: E402
+
+mixed = shapely.GeometryCollection([shapely.box(0, 0, 1, 1), shapely.LineString([(2, 2), (3, 3)])])
+check(T.polygonal(mixed).geom_type == "Polygon", "polygonal() drops the lines make_valid can leave")
 names = [d["name"] for d in T.pc_schemas(6)]
 check("X" in names and "GpsTime" in names and "Red" not in names, "PDRF 6 has no colour")
 check("Red" in [d["name"] for d in T.pc_schemas(7)], "PDRF 7 adds RGB")
