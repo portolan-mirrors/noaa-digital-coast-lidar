@@ -152,10 +152,12 @@ def restore_caches() -> None:
     folders = [r[0] for r in con.execute(
         f"SELECT DISTINCT split_part(key, '/', 2) || '__' || split_part(key, '/', 3) "
         f"FROM read_parquet('{tmp / 'tile-headers.parquet'}') ORDER BY 1").fetchall()]
+    from build_tiles import copc_folders
+    listed = copc_folders(con, LISTING)
     for f in folders:
         g, d = f.split("__")
         dest = hdir / f"{f}.parquet"
-        if dest.exists():
+        if dest.exists() or (g, d) not in listed:  # removed or moved upstream
             continue
         con.execute(f"""COPY (SELECT * FROM read_parquet('{tmp / 'tile-headers.parquet'}')
                               WHERE key LIKE 'laz/{g}/{d}/%' ORDER BY key)
@@ -208,7 +210,10 @@ def prepare(args) -> int:
     stats = json.loads((WORK / "build" / "stats.json").read_text())
     report = {**d, "stats": stats}
     (WORK / "build" / "sync-report.json").write_text(json.dumps(report, indent=1))
-    changed = any(d.values())
+    # A forced run publishes too: a change to the build, the docs or the
+    # styles ships with an unchanged listing. publish.py uploads only the
+    # bytes that differ.
+    changed = any(d.values()) or args.force
     state_changed = False
     if not args.dry_run:
         state = {"listed_at": (WORK / "sources" / "listed_at.txt").read_text().strip(),
@@ -240,6 +245,7 @@ def main() -> int:
     p.add_argument("--force", action="store_true", help="report due even when nothing changed")
     q = sub.add_parser("prepare")
     q.add_argument("--dry-run", action="store_true", help="rebuild and report; do not write sync/state.json")
+    q.add_argument("--force", action="store_true", help="publish even when the listing is unchanged")
     sub.add_parser("record", help="write sync/state.json after a build by hand")
     args = ap.parse_args()
     return {"probe": probe, "prepare": prepare, "record": record}[args.cmd](args)

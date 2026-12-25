@@ -104,8 +104,10 @@ what changed. It never deletes.
 ## How this mirror stays current
 
 NOAA adds datasets and reprocesses old ones with no stated schedule.
-`.github/workflows/sync.yml` runs every Monday at 05:17 UTC, and by hand with
-`force` or `dry_run`.
+`.github/workflows/sync.yml` runs every Monday at 05:17 UTC. Run it by hand
+with `force` to rebuild and publish with an unchanged listing (after a change
+to the build, the docs or the styles), or with `dry_run` to rebuild and
+report without publishing.
 
 1. **Probe.** `tools/sync.py probe` lists `laz/` (about 4,000 anonymous
    LIST requests) and hashes each dataset folder's keys, ETags and sizes.
@@ -128,7 +130,11 @@ NOAA adds datasets and reprocesses old ones with no stated schedule.
    cloud credentials, commits `sync/state.json`.
 
 A failed run opens one "Scheduled sync failed" issue, or comments on the
-open one. Thumbnails are not redrawn by the sync; redraw one by hand when a
+open one. Nothing after the failed step runs, so a failure before
+**Publish** leaves the bucket and `sync/state.json` as they were, and the
+next run tries again. A failure during or after **Publish** can leave the
+bucket ahead of git: run the workflow again with `force`, which rebuilds,
+republishes only the bytes that differ, and commits the state. Thumbnails are not redrawn by the sync; redraw one by hand when a
 year gains datasets.
 
 A dataset that NOAA removes drops out at the next rebuild (the dataset set

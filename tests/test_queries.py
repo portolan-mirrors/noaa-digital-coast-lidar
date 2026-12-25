@@ -10,9 +10,9 @@ fails when it errors or returns no rows, and the run fails when it finds no
 SQL at all. Each claim-check comment (`<!-- claim check: ... -->`, written
 by tools/docs.py beside a generated table) fails when it returns any row,
 so a published table that no longer matches the data fails the check. The network and a published catalog are needed, so
-tests/run_all.py does not run this. .github/workflows/docs-check.yml runs the
---live form on a schedule; that form reads the published docs from
-public_base, so it checks what readers see.
+tests/run_all.py does not run this. CI runs the --local-data form on its
+test build, and the sync runs the --live form after it publishes; that form
+reads the published docs from public_base, so it checks what readers see.
 """
 import argparse
 import json

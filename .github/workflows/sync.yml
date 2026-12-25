@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "Rebuild even when the listing is unchanged"
+        description: "Rebuild and publish even when the listing is unchanged"
         type: boolean
         default: false
       dry_run:
@@ -92,9 +92,11 @@ jobs:
         if: steps.probe.outputs.due == 'true'
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          FORCE: ${{ inputs.force }}
         run: |
           args=()
           [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          [ "$FORCE" = "true" ] && args+=(--force)
           python3 tools/sync.py prepare "${args[@]}"
           cat work/build/sync-report.json >> "$GITHUB_STEP_SUMMARY"
 
