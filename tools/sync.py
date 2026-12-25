@@ -100,6 +100,16 @@ def digests(listing: Path = LISTING) -> dict[str, str]:
     return {k: v.hexdigest()[:20] for k, v in sorted(out.items())}
 
 
+def listing_digest(d: dict[str, str]) -> str:
+    """One hash over the per-folder digests: what a build was made from."""
+    return hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()[:20]
+
+
+def full_listing() -> bool:
+    scope = WORK / "sources" / "listing_scope.txt"
+    return scope.exists() and scope.read_text().strip() == "full"
+
+
 def load_state() -> dict:
     return json.loads(STATE.read_text()) if STATE.exists() else {"datasets": {}}
 
@@ -195,7 +205,7 @@ def restore_caches() -> None:
 
 
 def prepare(args) -> int:
-    if not LISTING.exists():
+    if not LISTING.exists() or not full_listing():
         run("listing.py")
     new = digests()
     d = diff(load_state().get("datasets", {}), new)
@@ -219,7 +229,9 @@ def prepare(args) -> int:
         state = {"listed_at": (WORK / "sources" / "listed_at.txt").read_text().strip(),
                  "datasets": new, "stats": stats}
         old = load_state()
-        state_changed = old.get("datasets") != new
+        # The stats too: a build change can move the counts with the same
+        # listing, and publish.py checks the build against them.
+        state_changed = old.get("datasets") != new or old.get("stats") != stats
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
     output(changed=changed and not args.dry_run, state_changed=state_changed)
@@ -229,9 +241,17 @@ def prepare(args) -> int:
 def record(args) -> int:
     """Write sync/state.json from the listing and build in work/, after a
     build by hand."""
+    if not full_listing():
+        print("the listing in work/sources is a subset (listing.py --only); a subset build is never "
+              "recorded. Run listing.py without --only and build again.", file=sys.stderr)
+        return 1
     stats = json.loads((WORK / "build" / "stats.json").read_text())
+    new = digests()
+    if stats.get("listing_digest") != listing_digest(new):
+        print("work/build was built from another listing; build again", file=sys.stderr)
+        return 1
     state = {"listed_at": (WORK / "sources" / "listed_at.txt").read_text().strip(),
-             "datasets": digests(), "stats": stats}
+             "datasets": new, "stats": stats}
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
     print(f"recorded {len(state['datasets'])} folders", file=sys.stderr)

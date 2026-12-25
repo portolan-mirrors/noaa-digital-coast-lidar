@@ -943,7 +943,13 @@ def main():
     skipped = skipped_datasets(args.listing, datasets)
     (WORK / "build" / "skipped.json").write_text(json.dumps(skipped, indent=1))
     docs.write_all(OUT, datasets, by_year, updated, skipped)
+    import sync
+    scope = WORK / "sources" / "listing_scope.txt"
     stats = {
+        # What the build was made from; tools/publish.py compares it with
+        # sync/state.json. A subset listing is CI's test build.
+        "listing_digest": sync.listing_digest(sync.digests(Path(args.listing))),
+        "subset": not (scope.exists() and scope.read_text().strip() == "full"),
         "skipped": len(skipped),
         "datasets": len(datasets), "tiles": expected, "bytes": sum(d["summ"]["bytes"] for d in datasets),
         "points": sum(d["summ"]["points"] for d in datasets), "years": len(by_year),

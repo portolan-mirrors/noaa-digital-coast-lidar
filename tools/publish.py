@@ -416,7 +416,9 @@ def build_guard(stats_path: Path | None = None, state_path: Path | None = None) 
     publish_dir. Publishing it would replace the root, the index and the
     docs of the full catalog. So the build's counts (work/build/stats.json)
     must match the ones sync/state.json records, which tools/sync.py
-    prepare and tools/sync.py record write from a full build."""
+    prepare and tools/sync.py record write from a full build; the build
+    must come from a full listing; and the listing's per-folder digests
+    must be the ones the state records (tools/sync.py listing_digest)."""
     import json
     stats_path = stats_path or ROOT / "work" / "build" / "stats.json"
     state_path = state_path or ROOT / "sync" / "state.json"
@@ -425,8 +427,16 @@ def build_guard(stats_path: Path | None = None, state_path: Path | None = None) 
     if not state_path.exists():
         return [f"{state_path} is missing; run tools/sync.py record after a full build"]
     stats = json.loads(stats_path.read_text())
-    want = json.loads(state_path.read_text()).get("stats", {})
+    state = json.loads(state_path.read_text())
+    want = state.get("stats", {})
     out = []
+    if stats.get("subset", True):
+        out.append("the build is from a subset listing (listing.py --only)")
+    import hashlib
+    recorded = hashlib.sha256(json.dumps(state.get("datasets", {}), sort_keys=True).encode()).hexdigest()[:20]
+    if stats.get("listing_digest") != recorded:
+        out.append("the build was made from another listing than sync/state.json records; "
+                   "pull main and build again")
     for k in ("datasets", "tiles"):
         if stats.get(k) != want.get(k):
             out.append(f"the build has {stats.get(k)} {k}; sync/state.json records {want.get(k)}")

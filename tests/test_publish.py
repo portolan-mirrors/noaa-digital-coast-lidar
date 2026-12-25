@@ -503,12 +503,23 @@ check("endpoint_url" not in rec.kwargs[1], "no endpoint means the AWS default")
 with tempfile.TemporaryDirectory() as tmp:
     stats, st = Path(tmp) / "stats.json", Path(tmp) / "state.json"
     check(_publish.build_guard(stats, st) != [], "a missing build blocks")
-    stats.write_text('{"datasets": 5, "tiles": 62}')
+    import json as _json
+    sys.path.insert(0, str(Path(_publish.__file__).parent))
+    import sync as _sync
+    folders = {"geoid18/1": "aa", "geoid18/2": "bb"}
+    dig = _sync.listing_digest(folders)
+    full = {"datasets": 1131, "tiles": 2280000, "subset": False, "listing_digest": dig}
+    stats.write_text(_json.dumps(dict(full, datasets=5, tiles=62, subset=True)))
     check(_publish.build_guard(stats, st) != [], "a missing state blocks")
-    st.write_text('{"datasets": {}, "stats": {"datasets": 1131, "tiles": 2280000}}')
+    st.write_text(_json.dumps({"datasets": folders, "stats": full}))
     check(_publish.build_guard(stats, st) != [], "a partial build blocks")
-    stats.write_text('{"datasets": 1131, "tiles": 2280000}')
+    stats.write_text(_json.dumps(full))
     check(_publish.build_guard(stats, st) == [], "a build matching the state passes")
+    st.write_text(_json.dumps({"datasets": dict(folders, **{"geoid18/2": "cc"}), "stats": full}))
+    check(_publish.build_guard(stats, st) != [], "equal counts from another listing block")
+    st.write_text(_json.dumps({"datasets": folders, "stats": full}))
+    stats.write_text(_json.dumps(dict(full, subset=True)))
+    check(_publish.build_guard(stats, st) != [], "a subset build blocks even with equal counts")
 
 if errors:
     print("\n".join(f"error  {e}" for e in errors))

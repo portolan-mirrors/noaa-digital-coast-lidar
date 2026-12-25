@@ -77,6 +77,10 @@ def list_all(out_path, only=None):
     pq.write_table(table, tmp, compression="zstd")
     tmp.replace(out_path)
     (out_path.parent / "listed_at.txt").write_text(started.isoformat().replace("+00:00", "Z") + "\n")
+    # A subset listing (CI's test build) must never reach sync/state.json or
+    # the bucket; tools/sync.py and tools/publish.py read this marker.
+    (out_path.parent / "listing_scope.txt").write_text(
+        ("subset " + " ".join(only) if only else "full") + "\n")
     print(f"{len(prefixes)} dataset prefixes, {len(rows)} objects -> {out_path}", file=sys.stderr)
     return table
 

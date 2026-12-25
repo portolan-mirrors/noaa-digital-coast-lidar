@@ -24,7 +24,10 @@ which the build computes. Contact: [nissim@radiant.earth](mailto:nissim@radiant.
 ## What the build does
 
 Eight steps, each a script in `tools/`, run from that directory. Each
-reads what the one before wrote under `work/` (`NDCL_WORK` moves it).
+reads what the one before wrote under `work/`. The tests and
+`tools/publish.py` always read the repository's `work/`, so to build on
+another disk make `work` a symlink to it (`.gitignore` allows that) rather
+than setting `NDCL_WORK`, which only the build steps read.
 
 | Step | Script | Writes | Notes |
 |---|---|---|---|
@@ -66,13 +69,19 @@ reading the tile table.
 
 ## Publishing by hand
 
-After the build, write the sync state so `tools/publish.py` accepts the
-build. It refuses a build whose dataset and tile counts differ from
-`sync/state.json`, so CI's five-dataset test build can never be published:
+`tools/publish.py` refuses a build unless it came from a full listing (not
+`listing.py --only`), from the listing whose per-folder digests
+`sync/state.json` records, and with the dataset and tile counts recorded
+there. So CI's five-dataset test build, or a build made before pulling a
+newer sync commit, is refused. After a full listing and a full build by
+hand, record the state, and check the counts it wrote:
 
 ```bash
 .venv/bin/python tools/sync.py record
+git diff sync/state.json
 ```
+
+`record` refuses a subset listing and a build made from another listing.
 
 CI writes to the bucket (`write_prefix` in `catalog.publish.yaml`) with the
 org OIDC role. A maintainer writes through the Source Cooperative gateway
@@ -99,7 +108,10 @@ region = us-west-2
 ```
 
 Publishing compares size and MD5 with the bucket's ETags and uploads only
-what changed. It never deletes.
+what changed. It never deletes. When `--confirm` exits 0, commit and push
+`sync/state.json` to `main`, so the next scheduled probe starts from it.
+Do not commit it when the publish failed: the next probe would then see no
+change and never publish the missing files.
 
 ## How this mirror stays current
 
@@ -149,7 +161,8 @@ and on the build in `publish_dir`: links, item indexes
 (`tests/test_item_indexes.py` fails when a collection with items lacks its
 `items.parquet`), STAC validation and rashid. `tests/test_queries.py
 --local-data` runs every SQL block and claim check in the generated docs
-against the build; `--live` runs them against the bucket.
+against the build; `--live` reads the published docs of the root, the index, each decade and
+the first year of each decade, and runs their queries against the bucket.
 
 CI (`.github/workflows/ci.yml`) builds a five-dataset catalog from NOAA's
 bucket with the same eight steps and runs all of these on it.
