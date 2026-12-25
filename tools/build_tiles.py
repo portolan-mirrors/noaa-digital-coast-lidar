@@ -36,7 +36,7 @@ from common import HTTPS, WORK
 HEADERS = WORK / "headers"
 OUT_TILES = WORK / "build" / "tiles"
 OUT_SUMMARY = WORK / "build" / "summary"
-BUILD_VERSION = "5"  # bump to force every dataset to rebuild
+BUILD_VERSION = "6"  # bump to force every dataset to rebuild
 
 TILE_SCHEMA = pa.schema([
     ("dataset_id", pa.string()),
@@ -121,7 +121,7 @@ def build_dataset(g, d, rec, stac_items, wkts):
         if not np.all(np.isfinite(ring)) or np.abs(ring[:, 1]).max() > 90:
             bad.append({"key": r["key"], "error": "footprint does not reproject to lon/lat"})
             continue
-        poly = shapely.Polygon(ring)
+        poly = T.ring_polygon(ring)
         if not poly.is_valid or poly.area == 0:
             poly = shapely.make_valid(poly)
             if poly.is_empty or poly.area == 0:

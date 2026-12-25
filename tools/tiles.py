@@ -128,6 +128,27 @@ def footprints(wkt: str, minx, miny, maxx, maxy, n: int = 4):
     return np.stack([lon, lat], axis=-1)
 
 
+def ring_polygon(ring):
+    """A lon/lat ring as a Polygon, or as a MultiPolygon split at the
+    antimeridian when the ring crosses it (RFC 7946 section 3.1.9). A ring
+    crosses when consecutive points jump by more than 180 degrees."""
+    import shapely
+    import shapely.affinity
+    lon = ring[:, 0]
+    if np.abs(np.diff(lon)).max() <= 180:
+        return shapely.Polygon(ring)
+    shifted = ring.copy()
+    shifted[:, 0] = np.where(lon < 0, lon + 360, lon)
+    p = shapely.Polygon(shifted)
+    east = shapely.clip_by_rect(p, -180, -90, 180, 90)
+    west = shapely.affinity.translate(shapely.clip_by_rect(p, 180, -90, 540, 90), xoff=-360)
+    parts = [g for g in (east, west) if not g.is_empty]
+    polys = []
+    for g in parts:
+        polys += list(g.geoms) if hasattr(g, "geoms") else [g]
+    return shapely.MultiPolygon(polys) if len(polys) > 1 else polys[0]
+
+
 def md5_multihash(etag: str) -> str | None:
     """file:checksum from a single-part S3 ETag (the MD5 of the bytes).
 

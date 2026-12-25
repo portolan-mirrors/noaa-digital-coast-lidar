@@ -120,6 +120,8 @@ check(h4.wkt == 'PROJCS["evlr"]', "a WKT in an EVLR is read from the end of the 
 
 # --- tiles helpers -------------------------------------------------------
 
+import numpy as np  # noqa: E402
+
 import tiles as T  # noqa: E402
 
 # Adjusted standard GPS time 0 is 1980-01-06 + 1e9 s, less 18 leap seconds
@@ -138,6 +140,11 @@ check(T.gps_to_utc(after) == datetime(2017, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
 check(T.md5_multihash("0123456789abcdef0123456789abcdef") == "d50110" + "0123456789abcdef0123456789abcdef",
       "a single-part ETag becomes an MD5 multihash")
 check(T.md5_multihash("f85889cee99953f330e9895ddcc9c1c1-4") is None, "a multipart ETag gives no checksum")
+cross = T.ring_polygon(np.array([[179.5, 51], [-179.5, 51], [-179.5, 52], [179.5, 52], [179.5, 51]]))
+check(cross.geom_type == "MultiPolygon" and abs(cross.area - 1.0) < 1e-9,
+      "a tile across the antimeridian splits into two parts of the right area")
+check(T.ring_polygon(np.array([[1, 1], [2, 1], [2, 2], [1, 2], [1, 1.0]])).geom_type == "Polygon",
+      "a tile elsewhere stays one polygon")
 names = [d["name"] for d in T.pc_schemas(6)]
 check("X" in names and "GpsTime" in names and "Red" not in names, "PDRF 6 has no colour")
 check("Red" in [d["name"] for d in T.pc_schemas(7)], "PDRF 7 adds RGB")
@@ -159,8 +166,6 @@ check(B.dataset_interval({"year_label": "2016 - 2017"}, none)
       == ("2016-01-01T00:00:00Z", "2017-12-31T23:59:59Z", "year"), "no times, no ISO: the table's years")
 
 # --- Hilbert order -------------------------------------------------------
-
-import numpy as np  # noqa: E402
 
 import geoparquet as G  # noqa: E402
 
