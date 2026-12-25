@@ -1,0 +1,144 @@
+"""Tile rows: from cached COPC headers to footprints, times and STAC fields.
+
+Everything here is derived from the file headers (tools/read_headers.py)
+and the coordinate system WKT each file carries.
+"""
+from __future__ import annotations
+
+import functools
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+from pyproj import CRS, Transformer
+
+GPS_EPOCH = datetime(1980, 1, 6, tzinfo=timezone.utc)
+# GPS time runs ahead of UTC by the leap seconds since 1980. (UTC start of
+# each offset, seconds.) Source: IERS Bulletin C, https://hpiers.obspm.fr/eoppc/bul/bulc/Leap_Second.dat
+LEAPS = [
+    (datetime(1981, 7, 1, tzinfo=timezone.utc), 1), (datetime(1982, 7, 1, tzinfo=timezone.utc), 2),
+    (datetime(1983, 7, 1, tzinfo=timezone.utc), 3), (datetime(1985, 7, 1, tzinfo=timezone.utc), 4),
+    (datetime(1988, 1, 1, tzinfo=timezone.utc), 5), (datetime(1990, 1, 1, tzinfo=timezone.utc), 6),
+    (datetime(1991, 1, 1, tzinfo=timezone.utc), 7), (datetime(1992, 7, 1, tzinfo=timezone.utc), 8),
+    (datetime(1993, 7, 1, tzinfo=timezone.utc), 9), (datetime(1994, 7, 1, tzinfo=timezone.utc), 10),
+    (datetime(1996, 1, 1, tzinfo=timezone.utc), 11), (datetime(1997, 7, 1, tzinfo=timezone.utc), 12),
+    (datetime(1999, 1, 1, tzinfo=timezone.utc), 13), (datetime(2006, 1, 1, tzinfo=timezone.utc), 14),
+    (datetime(2009, 1, 1, tzinfo=timezone.utc), 15), (datetime(2012, 7, 1, tzinfo=timezone.utc), 16),
+    (datetime(2015, 7, 1, tzinfo=timezone.utc), 17), (datetime(2017, 1, 1, tzinfo=timezone.utc), 18),
+]
+
+# The dimensions of each LAS 1.4 point data record format COPC allows, with
+# the names, sizes and types NOAA's own STAC items give for format 6
+# (PDAL's dimension names and in-memory sizes). Format 7 adds Red, Green and
+# Blue, and format 8 adds Infrared (LAS 1.4 R15, tables 17 to 19). Extra
+# bytes dimensions are not listed.
+_PDRF6 = [
+    ("X", 8, "floating"), ("Y", 8, "floating"), ("Z", 8, "floating"),
+    ("Intensity", 2, "unsigned"), ("ReturnNumber", 1, "unsigned"),
+    ("NumberOfReturns", 1, "unsigned"), ("ScanDirectionFlag", 1, "unsigned"),
+    ("EdgeOfFlightLine", 1, "unsigned"), ("Classification", 1, "unsigned"),
+    ("Synthetic", 1, "unsigned"), ("KeyPoint", 1, "unsigned"), ("Withheld", 1, "unsigned"),
+    ("Overlap", 1, "unsigned"), ("ScanAngleRank", 4, "floating"), ("UserData", 1, "unsigned"),
+    ("PointSourceId", 2, "unsigned"), ("GpsTime", 8, "floating"), ("ScanChannel", 1, "unsigned"),
+]
+_RGB = [("Red", 2, "unsigned"), ("Green", 2, "unsigned"), ("Blue", 2, "unsigned")]
+_NIR = [("Infrared", 2, "unsigned")]
+
+
+def pc_schemas(point_format: int) -> list[dict]:
+    dims = _PDRF6 + (_RGB if point_format in (7, 8) else []) + (_NIR if point_format == 8 else [])
+    return [{"name": n, "size": s, "type": t} for n, s, t in dims]
+
+
+def gps_to_utc(gps_seconds: float) -> datetime | None:
+    """Adjusted standard GPS time (GPS seconds minus 1e9) to UTC."""
+    if gps_seconds is None or not np.isfinite(gps_seconds):
+        return None
+    try:
+        t = GPS_EPOCH + timedelta(seconds=float(gps_seconds) + 1e9)
+    except OverflowError:
+        return None
+    offset = 0
+    for start, n in LEAPS:
+        if t - timedelta(seconds=n) >= start:
+            offset = n
+    return t - timedelta(seconds=offset)
+
+
+@functools.lru_cache(maxsize=None)
+def crs_info(wkt: str) -> dict:
+    """Horizontal and vertical parts of a file's coordinate system."""
+    crs = CRS.from_wkt(wkt)
+    horiz, vert = crs, None
+    if crs.is_compound:
+        for sub in crs.sub_crs_list:
+            if sub.is_vertical:
+                vert = sub
+            else:
+                horiz = sub
+    elif crs.is_vertical:
+        horiz = None
+        vert = crs
+    h_epsg = horiz.to_epsg(min_confidence=70) if horiz is not None else None
+    v_epsg = vert.to_epsg(min_confidence=70) if vert is not None else None
+    unit = None
+    if horiz is not None and horiz.axis_info:
+        unit = horiz.axis_info[0].unit_name
+    return {
+        "name": crs.name,
+        "horizontal_name": horiz.name if horiz is not None else None,
+        "horizontal_epsg": h_epsg,
+        "vertical_name": vert.name if vert is not None else None,
+        "vertical_epsg": v_epsg,
+        "horizontal_unit": unit,
+        "wkt2": crs.to_wkt(),
+        "is_geographic": bool(horiz is not None and horiz.is_geographic),
+    }
+
+
+@functools.lru_cache(maxsize=None)
+def _transformer(wkt: str) -> Transformer:
+    crs = CRS.from_wkt(wkt)
+    if crs.is_compound:
+        crs = next(s for s in crs.sub_crs_list if not s.is_vertical)
+    return Transformer.from_crs(crs, "OGC:CRS84", always_xy=True)
+
+
+def footprints(wkt: str, minx, miny, maxx, maxy, n: int = 4):
+    """Each tile's header box as a ring of lon/lat points, n points per edge.
+
+    Returns an array of shape (tiles, 4 * n + 1, 2).
+    """
+    minx, miny, maxx, maxy = (np.asarray(a, dtype=float) for a in (minx, miny, maxx, maxy))
+    t = np.linspace(0.0, 1.0, n, endpoint=False)
+    xs = np.concatenate([
+        minx[:, None] + (maxx - minx)[:, None] * t,          # bottom, west to east
+        np.repeat(maxx[:, None], n, 1),                       # east, south to north
+        maxx[:, None] - (maxx - minx)[:, None] * t,           # top, east to west
+        np.repeat(minx[:, None], n, 1),                       # west, north to south
+    ], axis=1)
+    ys = np.concatenate([
+        np.repeat(miny[:, None], n, 1),
+        miny[:, None] + (maxy - miny)[:, None] * t,
+        np.repeat(maxy[:, None], n, 1),
+        maxy[:, None] - (maxy - miny)[:, None] * t,
+    ], axis=1)
+    xs = np.concatenate([xs, xs[:, :1]], axis=1)
+    ys = np.concatenate([ys, ys[:, :1]], axis=1)
+    lon, lat = _transformer(wkt).transform(xs, ys)
+    return np.stack([lon, lat], axis=-1)
+
+
+def md5_multihash(etag: str) -> str | None:
+    """file:checksum from a single-part S3 ETag (the MD5 of the bytes).
+
+    A multipart ETag (with a dash) is not a digest of the file, so it gives
+    no checksum. Multihash code 0xd5 (varint d5 01) is md5, 0x10 the
+    16-byte length.
+    """
+    if etag and len(etag) == 32 and "-" not in etag:
+        try:
+            int(etag, 16)
+        except ValueError:
+            return None
+        return "d50110" + etag.lower()
+    return None

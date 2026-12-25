@@ -2,15 +2,20 @@
   "type": "Catalog",
   "stac_version": "1.1.0",
   "stac_extensions": [
-    "https://schemas.portolan-sdi.org/portolan/v0.2.0/schema.json"
+    "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json"
   ],
-  "id": "example-catalog",
-  "title": "Example Catalog",
-  "description": "TODO(setup): one or two sentences saying what this catalog holds, who produced the data, and who it is for. A person and an agent both read this first.",
+  "id": "noaa-digital-coast-lidar",
+  "title": "NOAA Digital Coast coastal lidar point clouds (COPC)",
+  "description": "A Portolan mirror of the lidar point clouds that the [NOAA Office for Coastal Management](https://coast.noaa.gov/) distributes through [Digital Coast](https://coast.noaa.gov/digitalcoast/data/coastallidar.html) and the [Registry of Open Data on AWS](https://registry.opendata.aws/noaa-coastal-lidar/): every dataset that NOAA serves as Cloud-Optimized Point Cloud (COPC) files, linked in place in NOAA's public bucket. The mirror adds a dataset and tile index as GeoParquet, one STAC item per dataset with its tiles as STAC-GeoParquet, footprint maps and docs. One collection per start year, grouped by decade, plus an index collection over everything. Read the [agent guide](AGENTS.md) first.",
   "links": [
     {
       "rel": "root",
       "href": "./catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "self",
+      "href": "https://data.source.coop/portolan-mirrors/noaa-digital-coast-lidar/catalog.json",
       "type": "application/json"
     },
     {
@@ -26,14 +31,46 @@
       "title": "Catalog agent guide"
     },
     {
+      "rel": "license",
+      "href": "https://registry.opendata.aws/noaa-coastal-lidar/",
+      "type": "text/html",
+      "title": "NOAA Open Data Dissemination terms (Registry of Open Data on AWS)"
+    },
+    {
+      "rel": "via",
+      "href": "https://coast.noaa.gov/digitalcoast/data/coastallidar.html",
+      "type": "text/html",
+      "title": "Coastal lidar on NOAA Digital Coast"
+    },
+    {
+      "rel": "canonical",
+      "href": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/stac/catalog.json",
+      "type": "application/json",
+      "title": "NOAA's STAC catalog of the COPC datasets"
+    },
+    {
+      "rel": "alternate",
+      "href": "https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/noaa-digital-coast-lidar/catalog.json",
+      "type": "text/html",
+      "title": "Open this catalog in the Portolan data browser"
+    },
+    {
       "rel": "vcs",
-      "href": "https://github.com/TODO(setup)",
+      "href": "https://github.com/portolan-mirrors/noaa-digital-coast-lidar",
+      "type": "text/html",
       "title": "Source repository"
     },
     {
       "rel": "issues",
-      "href": "https://github.com/TODO(setup)/issues",
-      "title": "Issue tracker"
+      "href": "https://github.com/portolan-mirrors/noaa-digital-coast-lidar/issues",
+      "type": "text/html",
+      "title": "Report a problem"
+    },
+    {
+      "rel": "about",
+      "href": "https://source.coop/portolan-mirrors/noaa-digital-coast-lidar",
+      "type": "text/html",
+      "title": "Hosting page on Source Cooperative"
     }
   ]
 }
