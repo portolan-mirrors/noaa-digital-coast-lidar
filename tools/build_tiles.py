@@ -198,7 +198,7 @@ def build_dataset(g, d, rec, stac_items, wkts):
     # (one CT tile's box runs 330 km out to sea). Their tile rows keep the
     # header box, which is what the file says; the dataset footprint and the
     # item bbox leave them out, so a search far offshore does not match.
-    outlier = T.bounds_outliers(bounds) if n else np.zeros(0, dtype=bool)
+    outlier = T.bounds_outliers(T.unwrapped_bounds(geoms)) if n else np.zeros(0, dtype=bool)
     core = [gm for gm, o in zip(geoms, outlier) if not o]
     core_bounds = bounds[~outlier] if n else bounds
     # Dataset footprint: the union of tile footprints, simplified to ~30 m.

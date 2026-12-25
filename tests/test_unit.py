@@ -272,6 +272,10 @@ check(not T.bounds_outliers(_b[:5]).any(), "datasets under ten tiles have no out
 check(not T.bounds_outliers(_np.array([[0, 0, 40, 40]] * 12)).any(), "evenly large tiles are not outliers")
 _inside = _np.array([[i % 20, i // 20, i % 20 + 1, i // 20 + 1] for i in range(400)] + [[2, 2, 18, 18]])
 check(not T.bounds_outliers(_inside).any(), "a large tile inside the others' extent is not an outlier")
+import shapely as _sh  # noqa: E402
+_am = [_sh.box(179.80 + 0.001 * i, 52.0, 179.801 + 0.001 * i, 52.001) for i in range(20)]
+_am.append(_sh.MultiPolygon([_sh.box(179.9995, 52.0, 180.0, 52.001), _sh.box(-180.0, 52.0, -179.9995, 52.001)]))
+check(not T.bounds_outliers(T.unwrapped_bounds(_am)).any(), "an ordinary tile split at the antimeridian is not an outlier")
 
 print()
 if FAILS:

@@ -334,8 +334,9 @@ def outlier_rule(datasets) -> str:
     hit = sorted(((int(d["d"]), d["summ"].get("outlier_tiles") or []) for d in datasets
                   if d["summ"].get("outlier_tiles")), key=lambda x: x[0])
     if not hit:
-        return ("- No tile's header box is far larger than its dataset's other tiles (more than "
-                f"{T.OUTLIER_FACTOR} times the median area).")
+        return ("- No tile's header box is both more than "
+                f"{T.OUTLIER_FACTOR} times its dataset's median tile box and reaching well beyond "
+                "the dataset's other tiles.")
     k = sum(len(t) for _, t in hit)
     shown = ", ".join(f"{i} (`{'`, `'.join(t[:2])}`{', ...' if len(t) > 2 else ''})" for i, t in hit[:12])
     more = f", and {len(hit) - 12} more datasets" if len(hit) > 12 else ""

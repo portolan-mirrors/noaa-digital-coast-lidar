@@ -190,6 +190,23 @@ OUTLIER_MIN_TILES = 10
 OUTLIER_MARGIN = 0.25  # of the other tiles' extent, each side
 
 
+def unwrapped_bounds(geoms):
+    """lon/lat boxes for outlier tests: a footprint split at the
+    antimeridian (a MultiPolygon whose box runs -180 to 180) is measured with
+    its western parts shifted by 360 degrees, so an ordinary tile there keeps
+    its ordinary size."""
+    import numpy as np
+    import shapely
+    out = np.array(shapely.bounds(np.array(geoms, dtype=object)), dtype=float).reshape(-1, 4)
+    for i, g in enumerate(geoms):
+        if out[i, 0] <= -180 + 1e-9 and out[i, 2] >= 180 - 1e-9 and hasattr(g, "geoms"):
+            parts = np.array([p.bounds for p in g.geoms], dtype=float)
+            parts[parts[:, 2] <= 0, 0] += 360
+            parts[parts[:, 2] <= 0, 2] += 360
+            out[i] = [parts[:, 0].min(), parts[:, 1].min(), parts[:, 2].max(), parts[:, 3].max()]
+    return out
+
+
 def bounds_outliers(bounds):
     """Which tiles' lon/lat boxes are stretched by stray points: a box with
     more than OUTLIER_FACTOR times the dataset's median box area, that also
