@@ -184,8 +184,10 @@ def load_datasets(listing: str, allow_partial: bool = False):
         rec = recs[(g, d)]
         start, end, tsrc = dataset_interval(rec, summ)
         year = start_year(rec, start)
-        # polygonal(): summaries cached before build 6 may hold a
-        # GeometryCollection with stray lines; an item geometry must be polygonal.
+        # polygonal(): some build-6 summaries were written before build_tiles
+        # applied polygonal() and hold a GeometryCollection with stray lines
+        # (geoid18 28, 1403, 2559, 3692). An item geometry must be polygonal,
+        # so keep this guard even once every summary is rebuilt.
         foot = T.polygonal(shapely.from_wkb(bytes.fromhex(summ["footprint_wkb_hex"])))
         sample = samples.get(f"{g}__{d}")
         if not sample:
