@@ -303,10 +303,14 @@ items, and the folder name in the bucket (`laz/<geoid_folder>/<id>/`).
   its period from the tile times when every tile has one ({src.get("gps", 0)}
   datasets), else from the ISO record's time period, widened to any tile times
   ({src.get("iso", 0)}),
-  else from the years in NOAA's table ({src.get("year", 0)}).
+  else from the years in NOAA's table, or failing those from the year that
+  leads the dataset's name ({src.get("year", 0)}); a dataset with only some
+  tile times and no ISO period or table years takes those tile times.
 - `checksum` and `file:checksum` are an MD5 multihash (`d50110...`) taken
   from the S3 ETag; they are null where NOAA uploaded the file in parts,
-  since that ETag is not an MD5. `size` is always set.
+  since that ETag is not an MD5. `size` is always set. The few small
+  metadata assets (tile indexes, ISO records) uploaded in parts carry a
+  SHA-256 multihash (`1220...`) computed from the file instead.
 - `region` is the Natural Earth admin-1 division (a US state by name) the
   footprint overlaps most. `regions` on the item lists every one it
   overlaps, largest first.

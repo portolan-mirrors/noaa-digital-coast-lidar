@@ -166,6 +166,11 @@ check(B.dataset_interval({}, full)[2] == "gps", "every tile timed: the period is
 s_, e_, k_ = B.dataset_interval(iso_rec, part)
 check(k_ == "iso" and s_ == "2021-01-01T00:00:00Z" and e_ == "2021-03-01T00:00:00Z",
       f"some tiles timed: the ISO period, widened to the tile times ({s_}, {e_})")
+check(B.dataset_interval({"name": "2017 WA Lidar"}, none)
+      == ("2017-01-01T00:00:00Z", "2017-12-31T23:59:59Z", "year"),
+      "no table years, no times: the period is the year leading the name")
+check(B.dataset_interval({"name": "WA Lidar"}, none) == (None, None, None),
+      "no year anywhere: no period, and start_year refuses")
 check(B.dataset_interval({"year_label": "2016 - 2017"}, none)
       == ("2016-01-01T00:00:00Z", "2017-12-31T23:59:59Z", "year"), "no times, no ISO: the table's years")
 

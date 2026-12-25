@@ -115,7 +115,18 @@ def dataset_interval(rec, summ):
         return f"{min(years)}-01-01T00:00:00Z", f"{max(years)}-12-31T23:59:59Z", "year"
     if summ["start"]:
         return iso(summ["start"]), iso(summ["end"]), "gps"
+    y = name_year(rec)
+    if y:
+        return f"{y}-01-01T00:00:00Z", f"{y}-12-31T23:59:59Z", "year"
     return None, None, None
+
+
+def name_year(rec) -> str | None:
+    """The year that leads the dataset's name (from its ISO title or
+    index.html), as NOAA names them; the last resort for a dataset that is
+    not in NOAA's table and has no usable times."""
+    m = re.match(r"^\s*(\d{4})\b", rec.get("name") or "")
+    return m.group(1) if m else None
 
 
 def start_year(rec, start) -> str:
@@ -125,11 +136,9 @@ def start_year(rec, start) -> str:
         return m.group(1)
     if start:
         return start[:4]
-    # Not in NOAA's table and no usable times: the year that leads the
-    # dataset's name (from its ISO title or index.html), as NOAA names them.
-    m = re.match(r"^\s*(\d{4})\b", rec.get("name") or "")
-    if m:
-        return m.group(1)
+    y = name_year(rec)
+    if y:
+        return y
     raise SystemExit(f"dataset {rec['id']} has no year")
 
 
@@ -175,7 +184,9 @@ def load_datasets(listing: str, allow_partial: bool = False):
         rec = recs[(g, d)]
         start, end, tsrc = dataset_interval(rec, summ)
         year = start_year(rec, start)
-        foot = shapely.from_wkb(bytes.fromhex(summ["footprint_wkb_hex"]))
+        # polygonal(): summaries cached before build 6 may hold a
+        # GeometryCollection with stray lines; an item geometry must be polygonal.
+        foot = T.polygonal(shapely.from_wkb(bytes.fromhex(summ["footprint_wkb_hex"])))
         sample = samples.get(f"{g}__{d}")
         if not sample:
             raise SystemExit(f"{g}/{d}: no sample checksum; run tools/samples.py")
@@ -354,12 +365,38 @@ def local_file_meta(path: Path) -> dict:
     return {"file:size": path.stat().st_size, "file:checksum": sha256_multihash(path)}
 
 
+MULTIPART_SHA = WORK / "sources" / "multipart_sha256.json"
+_multipart: dict | None = None
+
+
+def multipart_sha256(key: str, etag: str) -> str:
+    """sha256 multihash of a file whose ETag is multipart (so not an MD5),
+    downloaded once and cached by key and ETag. Only small metadata files
+    (tile indexes, ISO records) take this path; point files never do."""
+    global _multipart
+    import hashlib
+    import urllib.request
+    if _multipart is None:
+        _multipart = json.loads(MULTIPART_SHA.read_text()) if MULTIPART_SHA.exists() else {}
+    ck = f"{key}|{etag}"
+    if ck not in _multipart:
+        h = hashlib.sha256()
+        with urllib.request.urlopen(HTTPS + quote(key), timeout=120) as r:
+            for chunk in iter(lambda: r.read(1 << 20), b""):
+                h.update(chunk)
+        _multipart[ck] = "1220" + h.hexdigest()
+        MULTIPART_SHA.write_text(json.dumps(_multipart, indent=1, sort_keys=True))
+    return _multipart[ck]
+
+
 def file_meta(ds, key):
     m = ds["sizes"].get(key)
     if not m:
         return {}
     out = {"file:size": m["size"]}
     ck = T.md5_multihash(m["etag"])
+    if not ck and not key.endswith(".laz") and m["size"] <= 256 * 2**20:
+        ck = multipart_sha256(key, m["etag"])
     if ck:
         out["file:checksum"] = ck
     return out

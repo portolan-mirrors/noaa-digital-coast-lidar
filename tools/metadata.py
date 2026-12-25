@@ -119,7 +119,8 @@ def load(copc_datasets, root_files, stac_collections) -> dict:
                 year_label=row["year"],
                 source=row["source"] or None,
                 inport=next((x["href"] for x in row["metadata"] if "inport" in x["href"]), None),
-                dav=row["dav"][0]["href"] if row["dav"] else None,
+                # One NOAA link ends in a second "#", not a valid IRI.
+                dav=row["dav"][0]["href"].rstrip("#") if row["dav"] else None,
                 kmz=[x["href"] for x in row["footprint"]],
                 tile_index=[x["href"] for x in row["tile_index"]],
                 reports=row["reports"],
