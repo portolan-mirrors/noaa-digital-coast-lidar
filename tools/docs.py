@@ -9,6 +9,7 @@ table is wrong), which tests/test_queries.py runs.
 """
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -149,6 +150,60 @@ system to read a window, and drop `resolution` to read every point."""
 # Root
 # --------------------------------------------------------------------------
 
+EVENT_WORDS = ("post", "hurricane", "sandy", "irma", "maria", "michael", "florence", "harvey",
+               "matthew", "katrina", "ike", "ian", "ida", "helene", "milton", "laura", "dorian")
+
+
+def fitness(datasets, by_decade) -> str:
+    """Fitness for use: NOAA's own accuracy and limitation statements,
+    quoted, and a density profile per decade against the USGS quality-level
+    thresholds, generated from the index with a claim check."""
+    rows, exp = [], []
+    for dec in sorted(by_decade):
+        lst = by_decade[dec]
+        n2 = sum(1 for d in lst if (d.get("ppm2") or 0) >= 2)
+        n8 = sum(1 for d in lst if (d.get("ppm2") or 0) >= 8)
+        rows.append([dec, len(lst), n2, n8, f"{100 * n2 / len(lst):.0f}%"])
+        exp.append((dec, len(lst), n2, n8))
+    check = claim_check(f"'{DATASETS_URL}'", {"decade": "CAST(year // 10 * 10 AS VARCHAR) || 's'"},
+                        {"n": "count(*)", "n2": "count(*) FILTER (WHERE points_per_m2 >= 2)",
+                         "n8": "count(*) FILTER (WHERE points_per_m2 >= 8)"}, exp)
+    pat = re.compile(r"\b(" + "|".join(EVENT_WORDS) + r")", re.I)
+    events = sum(1 for d in datasets if pat.search(d["rec"]["name"] or ""))
+    return f"""## Fitness for use
+
+NOAA's [Coastal Topographic Lidar page](https://coast.noaa.gov/digitalcoast/data/coastallidar.html)
+gives the accuracy as "Varies, generally less than 15 cm RMSEz", and warns:
+"Users should not use the data for critical applications without a full
+awareness of their limitations. NOAA reviews these data but does not guarantee
+reported vertical or horizontal accuracies. Survey reports are linked in the
+metadata where they exist." This catalog does not publish accuracy as data:
+each dataset's stated accuracy is in its ISO record (the item's
+`iso-metadata` asset) and in the survey reports its `related` links name.
+
+The same page lists derived elevation products beside the point clouds, such
+as the Sea Level Rise Viewer DEMs and NCEI's CUDEM tiles: the point clouds are
+the input for bare-earth elevation models, shoreline and flood mapping. Point
+density limits that use. Datasets per decade with a header point density at or
+above the [USGS 3DEP quality-level](https://www.usgs.gov/3d-elevation-program/topographic-data-quality-levels-qls)
+thresholds (QL2: 2, QL1: 8 per square metre):
+
+{table(["Decade", "Datasets", "≥ 2 points/m²", "≥ 8 points/m²", "Share ≥ 2"], rows)}
+
+{check}
+
+Header density counts every return, so it overstates the pulse density a
+specification states (see the [agent guide](AGENTS.md)). A dataset below 2
+here is below QL2 unless its footprint takes in large empty areas, such as
+deep water in a bathymetric survey. Low-density datasets suit regional
+terrain and shoreline work, not building- or parcel-scale work. Coverage is coastal and uneven:
+{events} dataset names mark a storm or a post-event survey (Sandy, Irma,
+Michael, Florence and others), so storm-hit coasts have repeat surveys and
+many other places have one or none. Datasets keep their delivered vertical
+datum (see the geoid folders in the agent guide): convert to one datum before
+differencing two surveys."""
+
+
 def root_readme(datasets, by_decade, skipped, updated) -> str:
     n, t, b, p = tot(datasets)
     big, x, y = example_point(datasets)
@@ -210,6 +265,8 @@ viewer such as [viewer.copc.io](https://viewer.copc.io), reads over HTTP
 range requests. A PDAL pipeline that reads one tile's coarse levels:
 
 {pdal_recipe()}
+
+{fitness(datasets, by_decade)}
 
 ## The browser and COPC
 
@@ -324,11 +381,14 @@ Datasets per geoid folder:
 {fcheck}
 
 Tiles per LAS point data record format (6 has no colour, 7 adds RGB, 8
-adds RGB and near-infrared):
+adds RGB and near-infrared, as the [ASPRS LAS 1.4 specification](https://github.com/ASPRSorg/LAS)
+defines them):
 
 {table(["Point format", "Tiles"], pfrow)}
 
 {pfcheck}
+
+{ITEM_PROPERTIES}
 
 ## Queries
 
@@ -527,12 +587,16 @@ def year_readme(year, lst, groups) -> str:
         per = defaultdict(list)
         for d in lst:
             per[d["group"]].append(d)
-        grows = [[f"[{md(per[g][0]['place'])}]({g}/catalog.json)", len(per[g]),
+        grows = [[f"[{md(per[g][0]['group_title'])}]({g}/catalog.json)", len(per[g]),
                   f"{sum(x['summ']['tiles'] for x in per[g]):,}", tb(sum(x["summ"]["bytes"] for x in per[g]))]
                  for g in sorted(per)]
-        exp = sorted((per[g][0]["place"], len(per[g])) for g in per)
+        exp = sorted(Counter(d["place"] for d in lst).items())
+        split = sorted({d["place"] for d in lst if d["group_source"] is not None})
+        note = (f" A place with {cfg.GROUP_AT} or more datasets in the year ({', '.join(map(md, split))}) "
+                "is split further by source agency." if split else "")
         body = (f"The items are grouped by place, the Natural Earth admin-1 division each footprint "
                 f"overlaps most:\n\n{table(['Place', 'Datasets', 'COPC tiles', 'TB'], grows)}\n\n"
+                + (note.strip() + "\n\n" if note else "")
                 + claim_check(f"(SELECT * FROM '{DATASETS_URL}' WHERE year = {int(year)})",
                               {"region": "region"}, {"n": "count(*)"}, exp))
     else:
@@ -550,9 +614,71 @@ def year_readme(year, lst, groups) -> str:
 
 Each dataset is a STAC item with its tiles as STAC-GeoParquet in
 `tiles.parquet` beside it. The map shows footprints by point density,
-datasets below zoom 11 and tiles from zoom 11. Licence and reading recipes
+datasets below zoom 11 and tiles from zoom 11, in the same classes for every
+year so that years compare; a second style colours them by source agency. Licence and reading recipes
 are in the [catalog README](../../README.md).
 """
+
+
+ITEM_PROPERTIES = """## Dataset item properties
+
+`title` and `description` (NOAA's table name and ISO abstract),
+`start_datetime` and `end_datetime`, `pc:count` (the sum of the tiles' point
+counts), `pc:schemas` (the dimensions of the most common point format),
+`proj:code` and `proj:wkt2` (the coordinate system of most tiles), `dav:id`,
+`dav:geoid_folder`, `dav:year`, `dav:source`, `dav:vertical_datum`,
+`dav:horizontal_crs`, `dav:tile_count`, `dav:size_bytes`, `dav:time_source`,
+`regions`, and where the ISO record has them `dav:cite_as` and
+`dav:use_constraints`. Assets: `tiles` (the tile index), `sample` (one COPC
+tile, with NOAA's classification classes where NOAA lists them),
+`iso-metadata` and `tile-index` (NOAA's GeoPackage)."""
+
+
+def _top(counter, n=3, raw=False):
+    parts = [f"{k if raw else md(k)} ({v})" for k, v in counter.most_common(n)]
+    more = len(counter) - n
+    return ", ".join(parts) + (f", and {more} more" if more > 0 else "")
+
+
+def year_profile(lst) -> str:
+    """What sets one year's datasets apart, generated from the summaries:
+    coordinate systems, vertical datums, point formats, geoid folders,
+    time sources, and the datasets that mix several coordinate systems."""
+    horiz, vert, fmt, folder, tsrc, agency = (Counter() for _ in range(6))
+    mixed = []
+    for d in lst:
+        crs = d["summ"]["crs"]
+        main = crs[0] if crs else {}
+        horiz[main.get("horizontal_name") or "(no CRS in header)"] += 1
+        vert[main.get("vertical_name") or "(none named)"] += 1
+        for k in d["summ"]["point_formats"]:
+            fmt[f"format {k}"] += 1
+        folder[f"`{d['g']}`"] += 1
+        tsrc[d["time_source"] or "none"] += 1
+        agency[d["rec"].get("source") or "(not named)"] += 1
+        if len(crs) > 1:
+            mixed.append(f"[{d['d']}]({_item_href(d)}) ({len(crs)} systems)")
+    lines = [
+        "## This year's datasets",
+        "",
+        f"- Source agencies: {_top(agency, 4)}.",
+        f"- Horizontal systems (of most tiles): {_top(horiz)}.",
+        f"- Vertical datums: {_top(vert)}.",
+        f"- Point formats (datasets with any tile in each): {_top(fmt, 4)}.",
+        f"- Geoid folders: {_top(folder, 6, raw=True)}.",
+        "- Period source (`dav:time_source`): " + _top(Counter({f"`{k}`": v for k, v in tsrc.items()}), 4, raw=True) + ".",
+    ]
+    if mixed:
+        lines.append(f"- Tiles in more than one coordinate system: {', '.join(sorted(mixed)[:8])}"
+                     + (f", and {len(mixed) - 8} more" if len(mixed) > 8 else "")
+                     + ". Reproject per tile, from each tile's own WKT, before merging.")
+    lines += ["", "Item properties are listed in the [catalog agent guide](../../AGENTS.md#dataset-item-properties)."]
+    return "\n".join(lines)
+
+
+def _item_href(d) -> str:
+    rel = d["dir"].split("/", 2)[2]  # below the year directory
+    return f"{rel}/{d['item_id']}.json"
 
 
 def year_agents(year, lst, groups) -> str:
@@ -570,18 +696,7 @@ Collection `{cfg.collection_id(year)}`: {len(lst)} dataset items at
 {layout}. [`items.parquet`]({items_url}) holds the same items as
 STAC-GeoParquet, one row per dataset.
 
-## Dataset item properties
-
-`title` and `description` (NOAA's table name and ISO abstract),
-`start_datetime` and `end_datetime`, `pc:count` (the sum of the tiles' point
-counts), `pc:schemas` (the dimensions of the most common point format),
-`proj:code` and `proj:wkt2` (the coordinate system of most tiles), `dav:id`,
-`dav:geoid_folder`, `dav:year`, `dav:source`, `dav:vertical_datum`,
-`dav:horizontal_crs`, `dav:tile_count`, `dav:size_bytes`, `dav:time_source`,
-`regions`, and where the ISO record has them `dav:cite_as` and
-`dav:use_constraints`. Assets: `tiles` (the tile index), `sample` (one COPC
-tile, with NOAA's classification classes where NOAA lists them),
-`iso-metadata` and `tile-index` (NOAA's GeoPackage).
+{year_profile(lst)}
 
 ## Queries
 
@@ -609,19 +724,31 @@ Rules, column tables and PDAL recipes are in the
 """
 
 
+def group_where(year, lst) -> str:
+    """The SQL filter that selects a group's datasets from the index."""
+    w = f"year = {int(year)} AND region = {lit(lst[0]['place'])}"
+    src = lst[0]["group_source"]
+    if src is not None:
+        w += f" AND source = {lit(src)}" if src else " AND source IS NULL"
+    return w
+
+
 def group_readme(year, group, lst) -> str:
     n, t, b, p = tot(lst)
     place = lst[0]["place"]
+    title = lst[0]["group_title"]
     rel = f"{cfg.decade_of(year)}/{year}/{group}/catalog.json"
     exp = sorted((int(d["d"]), d["summ"]["tiles"]) for d in lst)
-    check = claim_check(f"(SELECT * FROM '{DATASETS_URL}' WHERE year = {int(year)} AND region = {lit(place)})",
+    check = claim_check(f"(SELECT * FROM '{DATASETS_URL}' WHERE {group_where(year, lst)})",
                         {"dataset_id": "dataset_id"}, {"tiles": "tile_count"}, exp)
-    return f"""# {md(place)}: coastal lidar datasets started in {year}
+    by = (f" and whose source agency is {md(lst[0]['group_source'])}" if lst[0]["group_source"]
+          else " and whose source agency NOAA's table leaves empty" if lst[0]["group_source"] == "" else "")
+    return f"""# {md(title)}: coastal lidar datasets started in {year}
 
 {nav(rel)}
 
-{n} datasets, {t:,} COPC tiles, {tb(b)} TB, whose footprints lie mostly in
-{md(place)}.
+{n} dataset{"" if n == 1 else "s"}, {t:,} COPC tiles, {tb(b)} TB, whose footprints lie mostly in
+{md(place)}{by}.
 
 {table(["ID", "Name", "Source agency", "COPC tiles", "GB", "Place"], dataset_rows(lst))}
 
@@ -632,8 +759,8 @@ Licence and reading recipes are in the [catalog README](../../../README.md).
 
 
 def group_agents(year, group, lst) -> str:
-    place = lst[0]["place"]
-    return f"""# Agent guide: {md(place)}, {year}
+    title = lst[0]["group_title"]
+    return f"""# Agent guide: {md(title)}, {year}
 
 {nav(f"{cfg.decade_of(year)}/{year}/{group}/catalog.json")}
 
@@ -644,7 +771,7 @@ def group_agents(year, group, lst) -> str:
 ```sql
 SELECT dataset_id, name, tile_count, points_per_m2
 FROM '{DATASETS_URL}'
-WHERE year = {int(year)} AND region = {lit(place)}
+WHERE {group_where(year, lst)}
 ORDER BY tile_count DESC;
 ```
 

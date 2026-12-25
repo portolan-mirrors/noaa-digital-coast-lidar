@@ -19,6 +19,12 @@
       "type": "application/json"
     },
     {
+      "rel": "icon",
+      "href": "./_assets/icon.png",
+      "type": "image/png",
+      "title": "Coastal lidar catalog icon"
+    },
+    {
       "rel": "describedby",
       "href": "./README.md",
       "type": "text/markdown",

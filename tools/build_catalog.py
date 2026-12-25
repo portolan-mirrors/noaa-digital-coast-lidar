@@ -239,9 +239,16 @@ def assign_paths(datasets, places):
         by_year[ds["year"]].append(ds)
     for year, lst in by_year.items():
         grouped = len(lst) >= cfg.GROUP_AT
+        per_place = Counter(ds["place"] for ds in lst)
         for ds in lst:
             base = f"{cfg.decade_of(year)}/{year}"
-            ds["group"] = slug(ds["place"]) if grouped else None
+            # A place that would itself hold GROUP_AT or more items is split
+            # by source agency, at the same depth (florida-fdem, ...).
+            split = grouped and per_place[ds["place"]] >= cfg.GROUP_AT
+            src = ds["rec"].get("source") if split else None
+            ds["group_source"] = (src or "") if split else None
+            ds["group_title"] = (f"{ds['place']}, {src or 'source not named'}" if split else ds["place"])
+            ds["group"] = (slug(ds["group_title"]) if split else slug(ds["place"])) if grouped else None
             ds["dir"] = f"{base}/{ds['group']}/dav-{ds['d']}" if grouped else f"{base}/dav-{ds['d']}"
             ds["item_id"] = f"dav-{ds['d']}"
             ds["cid"] = cfg.collection_id(year)
@@ -685,8 +692,12 @@ def group_catalog_doc(year, group, title, lst, updated) -> dict:
         "id": f"{cfg.collection_id(year)}-{group}",
         "updated": updated,
         "title": f"{title}: lidar datasets started in {year}",
-        "description": (f"The {len(lst)} datasets of {year} whose footprint lies mostly in {title} "
-                        "(Natural Earth 1:10m admin-1 divisions). See the [agent guide](AGENTS.md)."),
+        "description": (f"The {len(lst)} datasets of {year} whose footprint lies mostly in {lst[0]['place']} "
+                        "(Natural Earth 1:10m admin-1 divisions)"
+                        + ("" if lst[0]["group_source"] is None else
+                           f", from source agency {lst[0]['group_source']}" if lst[0]["group_source"] else
+                           ", with no source agency named in NOAA's table")
+                        + ". See the [agent guide](AGENTS.md)."),
         "links": links,
     }
 
@@ -725,6 +736,7 @@ def write_index(datasets, updated):
         s = ds["summ"]
         main = s["crs"][0]
         a = area_m2(ds["footprint"])
+        ds["ppm2"] = round(density(s["points"], a), 3) if a else None
         rows.append({
             "dataset_id": int(ds["d"]),
             "name": ds["rec"]["name"],
@@ -946,6 +958,14 @@ def main():
         n_rows += write_partition(ds)
         if i % 100 == 0:
             print(f"partitions {i}/{len(datasets)}", file=sys.stderr, flush=True)
+    # A reused partition whose dataset moved (a regrouping) or left is stale.
+    live = {OUT / ds["dir"] / "tiles.parquet" for ds in datasets}
+    for p in OUT.rglob("tiles.parquet"):
+        if p.parent.name.startswith("dav-") and p not in live:
+            p.unlink()
+    for p in sorted(OUT.rglob("*"), reverse=True):
+        if p.is_dir() and not any(p.iterdir()):
+            p.rmdir()
     expected = sum(d["summ"]["tiles"] for d in datasets)
     if n_rows != expected:
         raise SystemExit(f"partitions hold {n_rows} rows, summaries say {expected}")
@@ -964,9 +984,9 @@ def main():
             for ds in lst:
                 per[ds["group"]].append(ds)
             for g, glst in per.items():
-                groups[g] = glst[0]["place"]
+                groups[g] = glst[0]["group_title"]
                 write_json(OUT / cfg.decade_of(year) / year / g / "catalog.json",
-                           group_catalog_doc(year, g, glst[0]["place"], glst, newest(glst)))
+                           group_catalog_doc(year, g, glst[0]["group_title"], glst, newest(glst)))
         coll = collection_doc(year, lst, newest(lst), groups, items)
         write_json(OUT / cfg.decade_of(year) / year / "collection.json", coll)
         reader = sga.parse_stac_items_to_arrow(items)
