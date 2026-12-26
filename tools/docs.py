@@ -189,7 +189,7 @@ def fitness(datasets, by_decade) -> str:
                          [(events,)])
     return f"""## Fitness for use
 
-NOAA's [Coastal Topographic Lidar page](https://coast.noaa.gov/digitalcoast/data/coastallidar.html)
+NOAA's [Coastal Topographic Lidar page]({cfg.DIGITAL_COAST_PAGE})
 gives the accuracy as "Varies, generally less than 15 cm RMSEz", and warns:
 "Users should not use the data for critical applications without a full
 awareness of their limitations. NOAA reviews these data but does not guarantee
@@ -670,18 +670,22 @@ def year_readme(year, lst, groups) -> str:
         body = (table(["ID", "Name", "Source agency", "COPC tiles", "GB", "Place"], dataset_rows(lst)) + "\n\n"
                 + claim_check(f"(SELECT * FROM '{DATASETS_URL}' WHERE year = {int(year)})",
                               {"dataset_id": "dataset_id"}, {"tiles": "tile_count"}, exp))
-    agencies = Counter(d["rec"].get("source") or "(not named)" for d in lst)
+    agencies = Counter(d["rec"]["source"] for d in lst if d["rec"].get("source"))
+    unnamed = sum(1 for d in lst if not d["rec"].get("source"))
     top = ", ".join(md(a) for a, _ in agencies.most_common(3))
     more = f" and {len(agencies) - 3} other agencies" if len(agencies) > 3 else ""
+    flown = (f"They were flown for {top}{more}" if agencies else "NOAA's table names no source agency for them")
+    if agencies and unnamed:
+        flown += f" (NOAA's table names no agency for {unnamed} of them)"
     return f"""# Coastal lidar datasets started in {year}
 
 {nav(rel)}
 
 {n} dataset{"" if n == 1 else "s"} whose survey started in {year}, {t:,} COPC tiles, {tb(b)} TB,
-{bn(p)} billion points. They were flown for {top}{more}, and the NOAA
+{bn(p)} billion points. {flown}, and the NOAA
 Office for Coastal Management gathers and serves them through
-[Digital Coast](https://coast.noaa.gov/digitalcoast/data/coastallidar.html), from its
-[public bucket](https://registry.opendata.aws/noaa-coastal-lidar/).
+[Digital Coast]({cfg.DIGITAL_COAST_PAGE}), from its
+[public bucket]({cfg.AWS_REGISTRY_PAGE}).
 
 {body}
 
@@ -718,7 +722,9 @@ def year_limits(lst) -> str:
     part = sum(1 for d in lst if 0 < d["summ"]["tiles_with_gps_time"] < d["summ"]["tiles"])
     mixed = sum(1 for d in lst if len(d["summ"]["crs"]) > 1)
     no_iso = sum(1 for d in lst if not d["rec"].get("iso_key"))
-    out = [f"- {low} of {n} have a header point density under 2 per square metre (below USGS QL2)."]
+    out = [f"- {low} of {n} have a header point density under 2 per square metre (or none computed), "
+           "the USGS QL2 threshold; they are below QL2 unless the footprint takes in large empty "
+           "areas, such as deep water in a bathymetric survey."]
     if no_t or part:
         out.append(f"- {no_t} have no usable tile times and {part} have times on only some tiles.")
     if mixed:
