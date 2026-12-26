@@ -6,11 +6,13 @@ name: Sync
 #
 # The probe lists s3://noaa-nos-coastal-lidar-pds/laz/ (about 4,000
 # anonymous LIST requests, ten minutes) and compares one hash per dataset
-# folder with sync/state.json. Most runs stop there. When a folder moved,
+# folder with sync/state.json. Most runs skip the rebuild. When a folder moved,
 # tools/sync.py prepare restores the header cache and sample checksums from
 # the published catalog, reads only the new or replaced COPC headers, and
 # rebuilds. The job then gates the build, signs in, publishes (only changed
-# bytes upload), and runs the documented queries against the bucket. A
+# bytes upload). Every run, rebuilt or not, ends with the live check: the
+# documented queries on the published catalog and a header read of one
+# linked COPC file per geoid folder in NOAA's bucket. A
 # second job commits sync/state.json. See README.md, "How this mirror stays
 # current".
 
@@ -132,8 +134,9 @@ jobs:
         if: steps.prepare.outputs.changed == 'true'
         run: python3 tools/publish.py --confirm
 
-      # Every run, published or not, so drift in NOAA's bucket or in the
-      # published files shows up weekly even when the listing is unchanged.
+      # Every run, published or not: the published docs and parquet must
+      # still read and agree, and one linked COPC header per geoid folder
+      # must still read from NOAA's bucket (a change the probe cannot see).
       - name: Run the documented queries against the bucket
         if: success()
         run: python3 tests/test_queries.py --live

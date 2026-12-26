@@ -125,7 +125,8 @@ report without publishing.
    LIST requests) and hashes each dataset folder's keys, ETags and sizes.
    It compares the hashes with `sync/state.json`. A new dataset, a new or
    replaced tile and a changed metadata file each move a hash. When none
-   moved, the run stops.
+   moved, the run skips the rebuild and the publish, but still runs the
+   live check of step 4.
 2. **Rebuild.** `tools/sync.py prepare` restores the header cache from the
    published `index/tile-headers.parquet` and `index/tile-crs.parquet`, and
    the sample checksums from the published items. It then runs the eight
@@ -136,8 +137,11 @@ report without publishing.
 4. **Publish.** The job assumes
    `arn:aws:iam::939788573396:role/source-coop-portolan-mirrors` through
    GitHub OIDC (`id-token: write`, no secrets), publishes with
-   `tools/publish.py --confirm`, and runs the documented queries against
-   the bucket.
+   `tools/publish.py --confirm`. Every run, published or not, then runs
+   `tests/test_queries.py --live`: the documented queries and claim checks
+   against the published catalog, and a header range read of one linked
+   COPC file per geoid folder in NOAA's bucket. A failure there opens the
+   sync issue like any other.
 5. **Record.** A second job, with the only repository write token and no
    cloud credentials, commits `sync/state.json`.
 

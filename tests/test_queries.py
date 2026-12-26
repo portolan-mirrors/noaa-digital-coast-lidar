@@ -11,8 +11,10 @@ SQL at all. Each claim-check comment (`<!-- claim check: ... -->`, written
 by tools/docs.py beside a generated table) fails when it returns any row,
 so a published table that no longer matches the data fails the check. The network and a published catalog are needed, so
 tests/run_all.py does not run this. CI runs the --local-data form on its
-test build, and the sync runs the --live form after it publishes; that form
-reads the published docs from public_base, so it checks what readers see.
+test build, and the sync runs the --live form on every run, published or
+not; that form reads the published docs from public_base, so it checks what
+readers see, and it range-reads the header of one linked COPC file per geoid
+folder in NOAA's bucket.
 """
 import argparse
 import json
@@ -106,6 +108,36 @@ def extract_claims(text: str) -> list[str]:
     return CLAIM.findall(text.replace("\r\n", "\n"))
 
 
+def check_noaa_tiles(con, tiles_url: str, n: int = 6) -> int:
+    """Read the first 4 KiB of a few COPC files that the published tile index
+    links in NOAA's bucket, one per geoid folder, and check the LAS magic and
+    the COPC info record. This is what catches a change on NOAA's side (files
+    gone, moved or made unreadable) on a week the listing probe saw nothing."""
+    rows = con.execute(f"""
+        SELECT any_value(href ORDER BY tile_id) FROM '{tiles_url}'
+        GROUP BY split_part(href, '/', 5) ORDER BY 1 LIMIT {n}""").fetchall()
+    bad = 0
+    for (href,) in rows:
+        req = urllib.request.Request(href, headers={"Range": "bytes=0-4095"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                head = r.read()
+                status = r.status
+        except OSError as exc:
+            bad += 1
+            print(f"error  NOAA tile {href}: {exc}")
+            continue
+        if status != 206 or head[:4] != b"LASF" or head[377:381] != b"copc":
+            bad += 1
+            print(f"error  NOAA tile {href}: status {status}, not a COPC header")
+        else:
+            print(f"ok     NOAA tile {href}: COPC header")
+    if not rows:
+        bad += 1
+        print("error  the tile index lists no tiles")
+    return bad
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--live", action="store_true",
@@ -163,6 +195,8 @@ def main() -> int:
                       f"disprove it, e.g. {rows[0]}")
             else:
                 print(f"ok     {where}: holds")
+    if args.live:
+        failures += check_noaa_tiles(con, config["public_base"].rstrip("/") + "/index/tiles.parquet")
     print(f"\n{ran} queries in {len(docs)} documents, {failures} failed")
     # The claim checks do not count here: docs that lost every example
     # still fail.
