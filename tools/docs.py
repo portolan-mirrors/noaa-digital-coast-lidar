@@ -723,8 +723,8 @@ def year_limits(lst) -> str:
     mixed = sum(1 for d in lst if len(d["summ"]["crs"]) > 1)
     no_iso = sum(1 for d in lst if not d["rec"].get("iso_key"))
     out = [f"- {low} of {n} have a header point density under 2 per square metre (or none computed), "
-           "the USGS QL2 threshold; they are below QL2 unless the footprint takes in large empty "
-           "areas, such as deep water in a bathymetric survey."]
+           "the USGS QL2 threshold" + ("; they are below QL2 unless the footprint takes in large empty "
+                                        "areas, such as deep water in a bathymetric survey." if low else ".")]
     if no_t or part:
         out.append(f"- {no_t} have no usable tile times and {part} have times on only some tiles.")
     if mixed:
