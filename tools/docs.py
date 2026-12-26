@@ -482,6 +482,31 @@ tile, as read, and is what the sync reads instead of every file again.
 The map shows dataset footprints by start year, and from zoom 11 the tiles.
 Read the [agent guide](AGENTS.md) for every column.
 
+## Quickstart
+
+Tiles per horizontal coordinate system, the first thing to know before
+merging tiles from several datasets:
+
+```sql
+SELECT horizontal_epsg, count(*) AS tiles, count(DISTINCT dataset_id) AS datasets
+FROM '{TILES_URL}'
+GROUP BY ALL
+ORDER BY tiles DESC
+LIMIT 5;
+```
+
+## Known limitations
+
+- Tile footprints are the header boxes of the files, reprojected: they cover
+  the file's points but also any empty corners, so a window query can return
+  a tile with no points in the window.
+- {sum(len(d["summ"].get("outlier_tiles") or []) for d in datasets)} tiles have a header box stretched far beyond their dataset's other
+  tiles; the [catalog agent guide](../AGENTS.md) lists them.
+- `checksum` is null for the {sum(d["summ"]["tiles"] - d["summ"]["single_part_checksums"] for d in datasets):,} tiles NOAA uploaded in parts.
+
+{claim_check(f"'{TILES_URL}'", {}, {"nulls": "count(*) FILTER (WHERE checksum IS NULL)"},
+             [(sum(d["summ"]["tiles"] - d["summ"]["single_part_checksums"] for d in datasets),)])}
+
 ## Licence
 
 {LICENCE_BLOCK}
@@ -645,20 +670,66 @@ def year_readme(year, lst, groups) -> str:
         body = (table(["ID", "Name", "Source agency", "COPC tiles", "GB", "Place"], dataset_rows(lst)) + "\n\n"
                 + claim_check(f"(SELECT * FROM '{DATASETS_URL}' WHERE year = {int(year)})",
                               {"dataset_id": "dataset_id"}, {"tiles": "tile_count"}, exp))
+    agencies = Counter(d["rec"].get("source") or "(not named)" for d in lst)
+    top = ", ".join(md(a) for a, _ in agencies.most_common(3))
+    more = f" and {len(agencies) - 3} other agencies" if len(agencies) > 3 else ""
     return f"""# Coastal lidar datasets started in {year}
 
 {nav(rel)}
 
-{n} datasets, {t:,} COPC tiles, {tb(b)} TB, {bn(p)} billion points.
+{n} dataset{"" if n == 1 else "s"} whose survey started in {year}, {t:,} COPC tiles, {tb(b)} TB,
+{bn(p)} billion points. They were flown for {top}{more}, and the NOAA
+Office for Coastal Management gathers and serves them through
+[Digital Coast](https://coast.noaa.gov/digitalcoast/data/coastallidar.html), from its
+[public bucket](https://registry.opendata.aws/noaa-coastal-lidar/).
 
 {body}
 
 Each dataset is a STAC item with its tiles as STAC-GeoParquet in
 `tiles.parquet` beside it. The map shows footprints by point density,
 datasets below zoom 11 and tiles from zoom 11, in the same classes for every
-year so that years compare; a second style colours them by source agency. Licence and reading recipes
-are in the [catalog README](../../README.md).
+year so that years compare; a second style colours them by source agency.
+
+## Quickstart
+
+The year's densest datasets, from the index:
+
+```sql
+SELECT dataset_id, name, source, tile_count, round(points_per_m2, 1) AS points_per_m2
+FROM '{DATASETS_URL}'
+WHERE year = {int(year)}
+ORDER BY points_per_m2 DESC NULLS LAST
+LIMIT 5;
+```
+
+{year_limits(lst)}
+
+Licence, fitness for use and reading recipes are in the
+[catalog README](../../README.md); the year's quirks, dataset by dataset, are in
+the [agent guide](AGENTS.md).
 """
+
+
+def year_limits(lst) -> str:
+    """Known limitations of one year's datasets, as counts from the summaries."""
+    n = len(lst)
+    low = sum(1 for d in lst if (d.get("ppm2") or 0) < 2)
+    no_t = sum(1 for d in lst if d["summ"]["tiles_with_gps_time"] == 0)
+    part = sum(1 for d in lst if 0 < d["summ"]["tiles_with_gps_time"] < d["summ"]["tiles"])
+    mixed = sum(1 for d in lst if len(d["summ"]["crs"]) > 1)
+    no_iso = sum(1 for d in lst if not d["rec"].get("iso_key"))
+    out = [f"- {low} of {n} have a header point density under 2 per square metre (below USGS QL2)."]
+    if no_t or part:
+        out.append(f"- {no_t} have no usable tile times and {part} have times on only some tiles.")
+    if mixed:
+        out.append(f"- {mixed} mix coordinate systems across their tiles.")
+    if no_iso:
+        out.append(f"- {no_iso} have no ISO record in NOAA's bucket.")
+    out.append("- NOAA reviews the data but does not guarantee the accuracies it reports.")
+    check = claim_check(f"(SELECT * FROM '{DATASETS_URL}' WHERE year = {int(lst[0]['year'])})", {},
+                        {"n": "count(*)", "low": "count(*) FILTER (WHERE coalesce(points_per_m2, 0) < 2)"},
+                        [(n, low)])
+    return "## Known limitations\n\n" + "\n".join(out) + "\n\n" + check
 
 
 ITEM_PROPERTIES = """## Dataset item properties
