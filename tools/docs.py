@@ -713,6 +713,19 @@ def year_profile(lst) -> str:
         lines.append(f"- Tiles in more than one coordinate system: {', '.join(sorted(mixed)[:8])}"
                      + (f", and {len(mixed) - 8} more" if len(mixed) > 8 else "")
                      + ". Reproject per tile, from each tile's own WKT, before merging.")
+    def ids(sel, why):
+        hit = sorted((d for d in lst if sel(d)), key=lambda d: int(d["d"]))
+        if not hit:
+            return
+        shown = "; ".join(f"[{d['d']}]({_item_href(d)}) {md(d['rec']['name'])}" for d in hit[:5])
+        more = f"; and {len(hit) - 5} more" if len(hit) > 5 else ""
+        lines.append(f"- {why} ({len(hit)}): {shown}{more}.")
+    ids(lambda d: d["summ"]["tiles_with_gps_time"] == 0,
+        "No tile has a usable GPS time, so the dataset's period comes from the ISO record, the table or the name, and its STAC tile rows carry that period")
+    ids(lambda d: 0 < d["summ"]["tiles_with_gps_time"] < d["summ"]["tiles"],
+        "Only some tiles have a usable GPS time")
+    ids(lambda d: not d["rec"].get("iso_key"), "No ISO record in the bucket, so `description` is NOAA's title and there is no `dav:cite_as` or `dav:use_constraints`")
+    ids(lambda d: bool(d["summ"].get("outlier_tiles")), "A tile with an oversized header box, left out of the footprint")
     lines += ["", "Item properties are listed in the [catalog agent guide](../../AGENTS.md#dataset-item-properties)."]
     return "\n".join(lines)
 
