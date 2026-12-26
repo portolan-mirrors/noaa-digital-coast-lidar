@@ -138,11 +138,13 @@ def pdal_recipe() -> str:
 ]
 ```
 
-`pdal pipeline pipe.json --metadata meta.json` (PDAL 2.10.2) reads only the
-COPC hierarchy levels whose spacing is 2 m or finer, over HTTP range
-requests, in under two seconds. On this tile, from dataset 10190, it read
-550,231 of the file's 4,904,874 points, and `filters.stats` counted the
-classes `9` (47,488), `40` (231,394), `41` (96,560) and `42` (174,789).
+`pdal pipeline pipe.json --metadata meta.json` (PDAL 2.10.2) reads the COPC
+hierarchy over HTTP range requests from the root level down to the first
+level whose point spacing is 2 m or finer, and no deeper. On this tile, from
+dataset 10190, the root level has a spacing of 3.40 m (the COPC info record's
+`spacing`, also in `index/tile-headers.parquet`) and holds 53,724 points;
+the root and the next level, at 1.70 m, hold the 550,231 points read, of the
+file's 4,904,874. `filters.stats` counted the classes `9` (47,488), `40` (231,394), `41` (96,560) and `42` (174,789).
 Add `"bounds": "([xmin, xmax], [ymin, ymax])"` in the file's coordinate
 system to read a window, and drop `resolution` to read every point."""
 
@@ -509,7 +511,7 @@ LIMIT 5;
 
 ## Licence
 
-{LICENCE_BLOCK}
+NOAA's terms, quoted, are in the [catalog README](../README.md#licence-and-citation).
 """
 
 
@@ -708,8 +710,8 @@ LIMIT 5;
 
 {year_limits(lst)}
 
-Licence, fitness for use and reading recipes are in the
-[catalog README](../../README.md); the year's quirks, dataset by dataset, are in
+Licence and reading recipes are in the [catalog README](../../README.md), and
+NOAA's accuracy statement in its [fitness for use](../../README.md#fitness-for-use) section; the year's quirks, dataset by dataset, are in
 the [agent guide](AGENTS.md).
 """
 
@@ -731,7 +733,6 @@ def year_limits(lst) -> str:
         out.append(f"- {mixed} mix coordinate systems across their tiles.")
     if no_iso:
         out.append(f"- {no_iso} have no ISO record in NOAA's bucket.")
-    out.append("- NOAA reviews the data but does not guarantee the accuracies it reports.")
     check = claim_check(f"(SELECT * FROM '{DATASETS_URL}' WHERE year = {int(lst[0]['year'])})", {},
                         {"n": "count(*)", "low": "count(*) FILTER (WHERE coalesce(points_per_m2, 0) < 2)"},
                         [(n, low)])

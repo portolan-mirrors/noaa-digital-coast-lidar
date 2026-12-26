@@ -82,7 +82,7 @@ GROUP_AT = 20
 # QL0 and QL1 8 or more, QL2 2 or more, QL3 0.5 or more points per square
 # metre ("Topographic Data Quality Levels (QLs)", table 1, at QL_PAGE). The
 # classes below break there, plus one at 20 for the densest topobathy work.
-DENSITY_STEPS = ["#f7fbff", 0.5, "#c6dbef", 2, "#6baed6", 8, "#2171b5", 20, "#08306b"]
+DENSITY_STEPS = ["#9ecae1", 0.5, "#6baed6", 2, "#3182bd", 8, "#08519c", 20, "#08306b"]
 QL_PAGE = "https://www.usgs.gov/3d-elevation-program/topographic-data-quality-levels-qls"
 DENSITY_LABELS = ["under 0.5", "0.5 to 2", "2 to 8", "8 to 20", "20 or more"]
 

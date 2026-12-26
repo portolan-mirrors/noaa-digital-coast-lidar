@@ -152,7 +152,7 @@ def style(name: str, description: str, ds_fill, tile_fill) -> dict:
             {"id": "datasets-fill", "type": "fill", "source": "data", "source-layer": "datasets",
              "maxzoom": 11, "paint": {"fill-color": ds_fill, "fill-opacity": 0.75}},
             {"id": "datasets-outline", "type": "line", "source": "data", "source-layer": "datasets",
-             "paint": {"line-color": "#1a1a1a", "line-width": ["interpolate", ["linear"], ["zoom"], 0, 0.6, 10, 1.2]}},
+             "paint": {"line-color": "#1a1a1a", "line-width": ["interpolate", ["linear"], ["zoom"], 0, 1.1, 10, 1.6]}},
             {"id": "dataset-centres", "type": "circle", "source": "data", "source-layer": "dataset_centres",
              "maxzoom": 7, "paint": {"circle-color": ds_fill, "circle-radius": ["interpolate", ["linear"], ["zoom"], 0, 3.5, 7, 6],
                                      "circle-stroke-color": "#1a1a1a", "circle-stroke-width": 0.8}},

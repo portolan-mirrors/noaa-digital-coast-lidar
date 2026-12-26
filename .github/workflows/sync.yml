@@ -132,8 +132,10 @@ jobs:
         if: steps.prepare.outputs.changed == 'true'
         run: python3 tools/publish.py --confirm
 
+      # Every run, published or not, so drift in NOAA's bucket or in the
+      # published files shows up weekly even when the listing is unchanged.
       - name: Run the documented queries against the bucket
-        if: steps.prepare.outputs.changed == 'true'
+        if: success()
         run: python3 tests/test_queries.py --live
 
   # This job holds the only repository write token, and no cloud
