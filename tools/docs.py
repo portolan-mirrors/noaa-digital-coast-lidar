@@ -474,8 +474,8 @@ def index_readme(datasets) -> str:
 {nav("index/collection.json")}
 
 Two GeoParquet files over the whole catalog, for search without STAC:
-[`datasets.parquet`]({DATASETS_URL}) ({n:,} rows, one per dataset) and
-[`tiles.parquet`]({TILES_URL}) ({t:,} rows, one per COPC file). Both are
+[`datasets.parquet`]({DATASETS_URL}) (one row per dataset) and
+[`tiles.parquet`]({TILES_URL}) (one row per COPC file; the row counts are the assets' `table:row_count`). Both are
 GeoParquet 1.1 in OGC:CRS84 with a `bbox` covering column, sorted along a
 Hilbert curve so a bounding-box filter reads few row groups.
 [`tile-headers.parquet`]({HEADERS_URL}) keeps the raw header fields of every
