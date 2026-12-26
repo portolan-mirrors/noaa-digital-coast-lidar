@@ -789,7 +789,8 @@ def year_profile(lst) -> str:
         if not hit:
             return
         shown = "; ".join(f"[{d['d']}]({_item_href(d)}) {md(d['rec']['name'])}" for d in hit[:5])
-        more = f"; and {len(hit) - 5} more" if len(hit) > 5 else ""
+        more = (f"; and {len(hit) - 5} more: " + ", ".join(f"[{d['d']}]({_item_href(d)})" for d in hit[5:])
+                if len(hit) > 5 else "")
         lines.append(f"- {why} ({len(hit)}): {shown}{more}.")
     ids(lambda d: d["summ"]["tiles_with_gps_time"] == 0,
         "No tile has a usable GPS time, so the dataset's period comes from the ISO record, the table or the name, and its STAC tile rows carry that period")
